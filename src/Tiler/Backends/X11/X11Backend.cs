@@ -185,25 +185,40 @@ internal sealed unsafe class X11Backend : IWindowBackend
 
         try
         {
-            var screenWorkArea = ReadWorkArea();
-            var monitors = new List<Monitor>(count);
+            var geometries = new List<(uint Id, string Name, TileRect Geometry)>(count);
             for (var i = 0; i < count; i++)
             {
                 var monitor = info[i];
-                var geometry = new TileRect(monitor.X, monitor.Y, monitor.Width, monitor.Height);
-                // RANDR reports monitor geometry, not an EWMH work area: the work area is that
-                // geometry clipped to _NET_WORKAREA (what GDK does); no property -> full monitor.
-                var work = Intersect(geometry, screenWorkArea) ?? geometry;
-                monitors.Add(new Monitor((uint)monitor.Name, monitor.X, monitor.Y, monitor.Width, monitor.Height,
-                    work.X, work.Y, work.Width, work.Height, Wire.AtomName(monitor.Name)));
+                geometries.Add(((uint)monitor.Name, Wire.AtomName(monitor.Name),
+                    new TileRect(monitor.X, monitor.Y, monitor.Width, monitor.Height)));
             }
 
-            return monitors;
+            return MonitorsFromRandRGeometry(geometries, ReadWorkArea());
         }
         finally
         {
             XrandrNative.FreeMonitors(info);
         }
+    }
+
+    /// <summary>
+    /// RANDR reports monitor geometry, not an EWMH work area: every monitor's work area is its
+    /// own rect clipped to `_NET_WORKAREA` (what GDK does), the full monitor when the property is
+    /// absent. Pure, so the per-monitor clipping of a multi-head screen is pinned without a
+    /// second RandR monitor — a bare Xvfb rejects `RRSetMonitor` (backends.md).
+    /// </summary>
+    internal static List<Monitor> MonitorsFromRandRGeometry(
+        IReadOnlyList<(uint Id, string Name, TileRect Geometry)> monitors, TileRect? screenWorkArea)
+    {
+        var result = new List<Monitor>(monitors.Count);
+        foreach (var (id, name, geometry) in monitors)
+        {
+            var work = Intersect(geometry, screenWorkArea) ?? geometry;
+            result.Add(new Monitor(id, geometry.X, geometry.Y, geometry.Width, geometry.Height,
+                work.X, work.Y, work.Width, work.Height, name));
+        }
+
+        return result;
     }
 
     private List<Monitor> ReadEwmhMonitors()
