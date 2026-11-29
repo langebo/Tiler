@@ -11,8 +11,10 @@ namespace Tiler.Tests;
 /// </summary>
 public sealed class HelperBusFixture : IDisposable
 {
-    // Only [DbusFact] tests read this, and they run only when no reason was recorded.
-    public string Address => HelperBus.Bus.Address!;
+    // Only [DbusFact] tests read this. Locally a missing bus skips them; in CI they run on purpose
+    // so this throws the resolution reason into the failure message instead of a bare null deref.
+    public string Address => HelperBus.Bus.Address
+        ?? throw new InvalidOperationException($"no session bus for {HelperBus.BusName}: {HelperBus.Bus.Reason}");
 
     public void Dispose()
     {

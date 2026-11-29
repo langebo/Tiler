@@ -23,6 +23,12 @@ internal static class HelperBus
     // by the stub.
     internal static BusResolution Bus { get; } = Resolve();
 
+    // A run that cannot reach a bus must be red in CI, not green-with-skips: the wire tests went
+    // silent that way once. Locally the same reason stays a readable skip.
+    internal static string? SkipReason => Bus.Reason is { } reason && Environment.GetEnvironmentVariable("CI") != "true"
+        ? reason
+        : null;
+
     // The two-step chain: a private `dbus-daemon` (CI), else the live user bus. A null Reason means
     // a bus was found and is usable.
     private static BusResolution Resolve()
@@ -62,7 +68,9 @@ internal static class HelperBus
 
     /// <summary>
     /// A private bus gets an explicit listen address: without one, `dbus-daemon --session` asks the
-    /// environment for a socket path and refuses to start where that is unset (CI).
+    /// environment for a socket path and refuses to start where that is unset (CI). The print flags
+    /// also take an optional file descriptor, so a bare `--print-pid` would be eaten as the address's
+    /// descriptor argument; both are pinned to stdout, which is what this reads.
     /// </summary>
     private static BusResolution LaunchPrivateBus(string daemon)
     {
@@ -74,8 +82,8 @@ internal static class HelperBus
         };
         startInfo.ArgumentList.Add("--session");
         startInfo.ArgumentList.Add($"--address=unix:path={socketPath}");
-        startInfo.ArgumentList.Add("--print-address");
-        startInfo.ArgumentList.Add("--print-pid");
+        startInfo.ArgumentList.Add("--print-address=1");
+        startInfo.ArgumentList.Add("--print-pid=1");
         startInfo.ArgumentList.Add("--fork");
         try
         {
