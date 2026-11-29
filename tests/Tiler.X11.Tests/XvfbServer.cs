@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Tiler.Backends.X11;
 
 namespace Tiler.X11.Tests;
 
@@ -9,6 +10,8 @@ namespace Tiler.X11.Tests;
 /// </summary>
 internal sealed class XvfbServer : IDisposable
 {
+    private static readonly Lock StartLock = new();
+
     private readonly Process _process;
     private readonly int _number;
 
@@ -26,6 +29,16 @@ internal sealed class XvfbServer : IDisposable
         .Any(directory => File.Exists(Path.Combine(directory, "Xvfb")));
 
     public static XvfbServer Start(int width, int height, params string[] extraArguments)
+    {
+        // Test classes run in parallel: the probe/start/verify sequence has to be atomic, or two
+        // of them pick the same display and one kills a server the other is already using.
+        lock (StartLock)
+        {
+            return StartLocked(width, height, extraArguments);
+        }
+    }
+
+    private static XvfbServer StartLocked(int width, int height, string[] extraArguments)
     {
         for (var number = 90; number < 200; number++)
         {
@@ -101,16 +114,18 @@ internal sealed class XvfbServer : IDisposable
         return false;
     }
 
-    private static bool CanConnect(string display)
+    private static unsafe bool CanConnect(string display)
     {
-        try
-        {
-            using var wire = X11Wire.Open(display);
-            return wire.Root != 0;
-        }
-        catch (BackendException)
+        // A bare XOpenDisplay probe: no wire object, no property reads, nothing left behind on a
+        // display that answers.
+        using var name = new Utf8String(display);
+        var handle = X11Native.OpenDisplay(name.Pointer);
+        if (handle == 0)
         {
             return false;
         }
+
+        X11Native.CloseDisplay(handle);
+        return true;
     }
 }

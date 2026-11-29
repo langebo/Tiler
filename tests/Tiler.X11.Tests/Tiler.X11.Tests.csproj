@@ -11,9 +11,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The spike's X11 interop is what these tests hold to account; compile the same sources
-         here so the AOT spike project stays out of Tiler.sln. -->
-    <Compile Include="../Tiler.X11.Spike/X11/*.cs" LinkBase="X11" />
+    <!-- The shipping X11 backend is what these tests hold to account: no recompiled spike sources. -->
+    <ProjectReference Include="../../src/Tiler/Tiler.csproj" />
   </ItemGroup>
 
 </Project>

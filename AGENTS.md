@@ -28,13 +28,15 @@ from the code. Keep it short; if a rule is already in `docs/`, link instead of r
 
 | Path | Role |
 |---|---|
-| `src/Tiler/Program.cs` | entry point, `CommandLineParser` wiring, `DynamicDependency` on the options type |
-| `src/Tiler/Repositioner.cs` | today: geometry + the D-Bus call in one place; `CalculatePosition` is the pure core |
-| `src/Tiler/Position.cs`, `MoveOptions.cs` | CLI surface |
+| `src/Tiler/Program.cs` | entry point, `CommandLineParser` wiring, `DynamicDependency` on the options type, session-type routing |
+| `src/Tiler/Repositioner.cs` | the resolved-rect route over `IWindowBackend`, plus the still-shipping D-Bus call and the legacy `CalculatePosition` |
+| `src/Tiler/Backends/` | `IWindowBackend` + `BackendFactory` (session detection); `Backends/X11/` is the shipped X11 backend, with all marshalling in `X11/Native/` (one file per library) |
+| `src/Tiler/Engine/` | `Position`, `TileCalculator`, the `Monitor`/`FocusResult`/`TileRect` records and the typed `TilerException`s |
+| `src/Tiler/MoveOptions.cs` | CLI surface |
 | `src/Tiler/Dbus/` | Tmds.DBus proxy for the GNOME "Windows" extension; `Windows.xml` is an `AdditionalFile` for the source generator |
 | `tests/Tiler.Tests/` | unit tests, no display required |
-| `tests/Tiler.X11.Tests/` | Xvfb integration; recompiles the spike's X11 interop sources |
-| `tests/Tiler.X11.Spike/`, `tests/Tiler.AotGui.Spike/` | throwaway spikes, deliberately outside `Tiler.sln` |
+| `tests/Tiler.X11.Tests/` | Xvfb integration against the shipping X11 backend, plus its EWMH fixture and xrandr/xwininfo oracles |
+| `tests/Tiler.AotGui.Spike/` | throwaway spike, deliberately outside `Tiler.sln` |
 
 The target layout and its invariants (pure tile math, backends only report monitors and apply a
 rectangle) are in `docs/architecture/overview.md`. Follow that document; do not pre-create

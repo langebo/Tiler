@@ -1,3 +1,5 @@
+using Tiler.Backends.X11;
+using Tiler.Engine;
 using Xunit;
 
 namespace Tiler.X11.Tests;
@@ -10,17 +12,17 @@ namespace Tiler.X11.Tests;
 public sealed class X11FallbackTests
 {
     [XvfbFact]
-    public void MonitorsComeFromEwmhPropertiesWhenRandRIsDisabled()
+    public async Task MonitorsComeFromEwmhPropertiesWhenRandRIsDisabled()
     {
         using var server = XvfbServer.Start(1280, 1024, "-extension", "RANDR");
         using var wire = TestDisplay.Open(server.Display);
-        var backend = new X11SpikeBackend(wire);
+        var backend = new X11Backend(wire: wire);
 
         // xrandr agrees the server has no RANDR: it fails on this display.
         Assert.Throws<InvalidOperationException>(() => X11Oracles.XrandrMonitors(server.Display));
 
         // No EWMH monitor list either: the whole root window is the one monitor.
-        var bare = Assert.Single(backend.GetMonitors());
+        var bare = Assert.Single(await backend.GetMonitorsAsync());
         Assert.Equal("fallback", backend.MonitorSource);
         Assert.Equal(new TileRect(0, 0, 1280, 1024),
             new TileRect(bare.X, bare.Y, bare.Width, bare.Height));
@@ -32,7 +34,7 @@ public sealed class X11FallbackTests
             1280, 0, 1280, 1024);
         wire.SetCardinals(wire.Root, "_NET_WORKAREA", "CARDINAL", 0, 40, 1280, 984);
 
-        var monitors = backend.GetMonitors();
+        var monitors = await backend.GetMonitorsAsync();
         Assert.Equal(2, monitors.Count);
         Assert.Equal(40, monitors[0].WorkY);
         Assert.Equal(984, monitors[0].WorkHeight);

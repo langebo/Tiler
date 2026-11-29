@@ -43,6 +43,13 @@ public sealed class WindowNotTileable(ulong windowId, string reason) : TilerExce
     public string Reason { get; } = reason;
 }
 
+// docs/features/runtime-geometry.md ## Failure modes: a window on no reported monitor, or a
+// monitor id the connection no longer reports, is stale state rather than a bad rectangle.
+public sealed class MonitorStateStale(string detail) : TilerException(
+    5,
+    "monitor state is inconsistent",
+    detail);
+
 // The calculator is window-free, so WindowNotTileable's window id does not fit here.
 public sealed class MonitorTooSmall(int computedWidth, int computedHeight) : TilerException(
     4,

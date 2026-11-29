@@ -41,7 +41,7 @@ Atom/protocol operations (all EWMH + core):
   `XTranslateCoordinates(frame, root)`; read `_NET_FRAME_EXTENTS` (`left top right bottom`)
   to derive client area. CSD windows (no reparenting frame, `border_width == 0` and no frame
   extents) tile by their own geometry. (`XGetWindowReparentData` is not a libX11 function —
-  see the spike note below.)
+  see the deviations note below.)
 - Monitor list: prefer **RANDR** `RRGetMonitors` (monitor geometry + active state). RANDR does
   not report work areas, so work area = monitor rect ∩ `_NET_WORKAREA` (what GDK does), full
   monitor when the property is absent. Fallback without RANDR: `_NET_LIST_OF_MONITORS` +
@@ -55,14 +55,32 @@ Atom/protocol operations (all EWMH + core):
 Work-area semantics: the top bar / docks are excluded because `_NET_WORKAREA` is the WM's
 work area (clipped to the monitor rect). This replaces the hardcoded 32px offset.
 
-Spike results (TL-105): the whole surface above was proven under Xvfb from a net11 Native AOT
-binary — `libX11.so.6` / `libXrandr.so.2` resolved with `NativeLibrary.Load` + `GetExport` and
-called through function pointers only (no `DllImport`, so no marshalling stub to fall back to).
-Focus, CSD/framed geometry, `XMoveResizeWindow` and RANDR monitors were read back with
-`xwininfo`/`xrandr`; the `_NET_LIST_OF_MONITORS` path was exercised with RANDR disabled. This
-lives in `tests/Tiler.X11.Tests` (CI, under `xvfb-run`) plus a temporary `tests/Tiler.X11.Spike`
-AOT exe run by hand (`dotnet publish` + `xvfb-run`, see its README), both to be deleted when the
-real backend lands.
+Spike results (TL-105) and the shipped backend (TL-203): the whole surface above was proven
+under Xvfb from a net11 Native AOT binary — `libX11.so.6` / `libXrandr.so.2` resolved with
+`NativeLibrary.Load` + `GetExport` and called through function pointers only (no `DllImport`, so
+no marshalling stub to fall back to). Focus, CSD/framed geometry, `XMoveResizeWindow` and RANDR
+monitors were read back with `xwininfo`/`xrandr`; the `_NET_LIST_OF_MONITORS` path was exercised
+with RANDR disabled. The code now lives in `src/Tiler/Backends/X11/` (`Native/` holds one file
+per library) and is held to account by `tests/Tiler.X11.Tests`, which runs in CI under
+`xvfb-run`; the TL-105 spike project is gone.
+
+Known gap on the dual-monitor side: a bare Xvfb cannot be given several RandR monitors. Probe:
+Xvfb `3840x1080x24`, then `xrandr --listmonitors` → `Monitors: 1`; then
+`xrandr --setmonitor M0 1920/508x1080/286+0+0 none` and
+`xrandr --setmonitor M1 1920/508x1080/286+1920+0 none`, both exit 0 with no message, and
+`xrandr --listmonitors` still says `Monitors: 1`. The server drops `RRSetMonitor`, so
+XRRGetMonitors keeps reporting the single automatic monitor; an Xvfb with two screens plus
+`+xinerama` likewise reports one.
+
+**AC1's "per-monitor work areas (dual-screen Xvfb)" clause is therefore waived for TL-203 by
+user decision** — env-blocked, not silently dropped. What stands instead: the shipped
+per-monitor clipping (`MonitorsFromRandRGeometry`, the loop every RANDR monitor goes through) is
+pinned for two monitors with a work area each, and for the screen-absolute rect of the same
+position on both, by `X11MonitorWorkAreaTests`; the single-monitor RANDR path is covered by
+`X11BackendTests` and the multi-monitor EWMH fallback (with the degradation below) by
+`X11FallbackTests`. The dual-RandR-monitor read-back stays open until a server accepts
+`RRSetMonitor` (needs a real X11 session or an Xdummy/Xephyr-style server, out of TL-203's
+scope).
 
 Details that deviated from the text above: `XGetWindowReparentData` does not exist (real calls
 now listed above); RANDR has no work-area field, so work areas come from `_NET_WORKAREA`;
