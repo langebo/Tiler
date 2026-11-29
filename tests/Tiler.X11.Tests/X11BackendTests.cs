@@ -59,6 +59,23 @@ public sealed class X11BackendTests : IDisposable
         Assert.Contains(await Backend.GetMonitorsAsync(), monitor => monitor.Id == focused.MonitorId);
     }
 
+    // A destroyed client leaves its id in _NET_ACTIVE_WINDOW: the property outlives the window.
+    // libX11's default error handler would exit(1) inside the geometry read, before the typed
+    // error can be rendered (cli.md: exit 1 is parser-error only).
+    [X11Fact]
+    public async Task ActiveWindowNamingADestroyedWindowIsReportedAsWindowGone()
+    {
+        var window = Windows.CreatePlain(80, 60, 640, 480);
+        Windows.SetActiveWindow(window);
+        Windows.Destroy(window);
+
+        var error = await Assert.ThrowsAsync<WindowNotTileable>(() => Backend.GetFocusedWindowAsync());
+        Assert.Equal((ulong)window, error.WindowId);
+        Assert.Equal(4, error.ExitCode);
+        // One `tiler: <headline>: <detail>` line, not an Xlib dump.
+        Assert.DoesNotContain('\n', error.Message);
+    }
+
     [X11Fact]
     public void CsdWindowGeometryMatchesXwininfo()
     {

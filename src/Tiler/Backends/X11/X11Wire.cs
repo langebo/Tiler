@@ -178,7 +178,7 @@ internal sealed unsafe class X11Wire : IDisposable
         XWindowAttributes attributes;
         if (X11Native.GetWindowAttributes(Display, window, &attributes) == 0)
         {
-            throw new WindowNotTileable((ulong)window, "window is gone (XGetWindowAttributes failed)");
+            throw Gone(window, "XGetWindowAttributes");
         }
 
         return attributes;
@@ -192,7 +192,7 @@ internal sealed unsafe class X11Wire : IDisposable
         uint count;
         if (X11Native.QueryTree(Display, window, &root, &parent, &children, &count) == 0)
         {
-            throw new WindowNotTileable((ulong)window, "window is gone (XQueryTree failed)");
+            throw Gone(window, "XQueryTree");
         }
 
         if (children != null)
@@ -211,7 +211,7 @@ internal sealed unsafe class X11Wire : IDisposable
         nint child;
         if (X11Native.TranslateCoordinates(Display, window, Root, 0, 0, &x, &y, &child) == 0)
         {
-            throw new WindowNotTileable((ulong)window, "window is gone (XTranslateCoordinates failed)");
+            throw Gone(window, "XTranslateCoordinates");
         }
 
         return (x, y);
@@ -228,7 +228,7 @@ internal sealed unsafe class X11Wire : IDisposable
         uint depth;
         if (X11Native.GetGeometry(Display, window, &root, &x, &y, &width, &height, &borderWidth, &depth) == 0)
         {
-            throw new WindowNotTileable((ulong)window, "window is gone (XGetGeometry failed)");
+            throw Gone(window, "XGetGeometry");
         }
 
         var origin = window == Root ? (X: 0, Y: 0) : TranslateToRoot(window);
@@ -237,9 +237,23 @@ internal sealed unsafe class X11Wire : IDisposable
 
     public void MoveResize(nint window, int x, int y, uint width, uint height)
     {
+        X11Native.ClearError();
         X11Native.MoveResizeWindow(Display, window, x, y, width, height);
         Sync();
+        // A move has no reply, so the server reports a failure on the next sync: without this
+        // check a window that died between the attribute read and the move would exit 0.
+        if (X11Native.LastErrorCode != 0)
+        {
+            throw Gone(window, "XMoveResizeWindow");
+        }
     }
+
+    // Xlib returns 0 only after an error reached the handler, so the recorded code belongs to
+    // this call; an empty code means the failure was not a protocol error.
+    private static WindowNotTileable Gone(nint window, string call) =>
+        new((ulong)window, X11Native.LastErrorCode == 0
+            ? $"window is gone ({call} failed)"
+            : $"window is gone ({call} failed, X error {X11Native.LastErrorCode})");
 }
 
 /// <summary>Unmanaged null-terminated UTF-8 bytes for the char* Xlib arguments.</summary>

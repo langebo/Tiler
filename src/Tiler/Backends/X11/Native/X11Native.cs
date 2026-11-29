@@ -17,6 +17,20 @@ internal static unsafe class X11Native
 
     private static void* Export(string name) => (void*)NativeLibrary.GetExport(Library, name);
 
+    // Set by RecordError, read by X11Wire to say which protocol error the failed call hit.
+    private static volatile int _lastErrorCode;
+
+    /// <summary>
+    /// The X protocol error code of the last failed request (0 when there was none). libX11's
+    /// default handler prints "X Error of failed request" and calls exit(1), which would kill the
+    /// CLI before the typed errors can render (exit 1 is parser-only, cli.md); this one records
+    /// the code and lets Xlib return the failure status the wire turns into WindowNotTileable.
+    /// </summary>
+    public static int LastErrorCode => _lastErrorCode;
+
+    /// <summary>Drops the recorded code so the next request's outcome can be attributed to it.</summary>
+    public static void ClearError() => _lastErrorCode = 0;
+
     public static readonly delegate* unmanaged<byte*, nint> OpenDisplay = (delegate* unmanaged<byte*, nint>)Export("XOpenDisplay");
     public static readonly delegate* unmanaged<nint, int> CloseDisplay = (delegate* unmanaged<nint, int>)Export("XCloseDisplay");
     public static readonly delegate* unmanaged<nint, nint> DefaultRootWindow = (delegate* unmanaged<nint, nint>)Export("XDefaultRootWindow");
@@ -64,6 +78,21 @@ internal static unsafe class X11Native
 
     public static readonly delegate* unmanaged<nint, nint, nuint, XSetWindowAttributes*, int> ChangeWindowAttributes =
         (delegate* unmanaged<nint, nint, nuint, XSetWindowAttributes*, int>)Export("XChangeWindowAttributes");
+
+    public static readonly delegate* unmanaged<nint, nint> SetErrorHandler = (delegate* unmanaged<nint, nint>)Export("XSetErrorHandler");
+
+    // Installed before the first request: field initializers above have already resolved the
+    // export, so the handler is in place by the time anything can fail.
+    static X11Native() => SetErrorHandler((nint)(delegate* unmanaged<nint, nint, int>)&RecordError);
+
+    // XErrorEvent layout on LP64: type (0), display (8), resourceid (16), serial (24),
+    // error_code at byte 32. Returning 0 says "handled", so the call itself reports the failure.
+    [UnmanagedCallersOnly]
+    private static int RecordError(nint display, nint errorEvent)
+    {
+        _lastErrorCode = *(byte*)(errorEvent + 32);
+        return 0;
+    }
 }
 
 // Must match Xlib's XWindowAttributes on LP64: offsets are asserted by the xwininfo cross-check

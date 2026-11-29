@@ -46,6 +46,17 @@ internal sealed unsafe class X11Windows(X11Wire wire) : IDisposable
         return (frame, client);
     }
 
+    /// <summary>
+    /// Destroys one window while the client stays connected, so the id in `_NET_ACTIVE_WINDOW`
+    /// names a window the server no longer has — what a crashed or killed client leaves behind.
+    /// </summary>
+    public void Destroy(nint window)
+    {
+        _created.Remove(window);
+        X11Native.DestroyWindow(wire.Display, window);
+        wire.Sync();
+    }
+
     public void SetActiveWindow(nint window) =>
         wire.SetCardinals(wire.Root, "_NET_ACTIVE_WINDOW", "WINDOW", window);
 
