@@ -1,0 +1,110 @@
+using System.Diagnostics;
+using Tiler.Backends.Wayland;
+using Tiler.Engine;
+using Xunit;
+using Monitor = Tiler.Engine.Monitor;
+
+namespace Tiler.Tests;
+
+public sealed class WaylandBackendTests(HelperBusFixture bus) : IClassFixture<HelperBusFixture>
+{
+    private const string WINDOWS_JSON = """
+        [
+          {"id": 7, "title": "browser", "focused": false, "monitor": 0, "x": 0, "y": 32, "width": 960, "height": 1168},
+          {"id": 9, "title": "terminal", "focused": true, "monitor": 1, "x": 1920, "y": 32, "width": 960, "height": 1168}
+        ]
+        """;
+
+    private const string MONITORS_JSON = """
+        [
+          {"id": 0, "x": 0, "y": 0, "width": 1920, "height": 1200, "workX": 0, "workY": 32, "workW": 1920, "workH": 1168, "name": "eDP-1"},
+          {"id": 1, "x": 1920, "y": 0, "width": 1920, "height": 1200, "workX": 1920, "workY": 32, "workW": 1920, "workH": 1168, "name": "HDMI-1"}
+        ]
+        """;
+
+    [Fact]
+    public void Name_IsWayland() => Assert.Equal("wayland", new WaylandBackend().Name);
+
+    [DbusFact]
+    public async Task JsonShapes_RoundTripThroughWire_Monitors()
+    {
+        await using var stub = await StubHelper.StartAsync(bus.Address);
+        stub.MonitorsJson = MONITORS_JSON;
+
+        var monitors = await new WaylandBackend(bus.Address).GetMonitorsAsync();
+
+        Assert.Equal(new[]
+        {
+            new Monitor(0, 0, 0, 1920, 1200, 0, 32, 1920, 1168, "eDP-1"),
+            new Monitor(1, 1920, 0, 1920, 1200, 1920, 32, 1920, 1168, "HDMI-1"),
+        }, monitors);
+    }
+
+    [DbusFact]
+    public async Task JsonShapes_RoundTripThroughWire_FocusAndApply()
+    {
+        await using var stub = await StubHelper.StartAsync(bus.Address);
+        stub.WindowsJson = WINDOWS_JSON;
+        var backend = new WaylandBackend(bus.Address);
+
+        var focus = await backend.GetFocusedWindowAsync();
+
+        Assert.Equal(new FocusResult(9, "terminal", 1, 1920, 32, 960, 1168), focus);
+        await backend.ApplyRectangleAsync(focus!.WindowId, new TileRect(1920, 32, 960, 1168));
+        Assert.Equal((9u, 1920, 32, 960u, 1168u), Assert.Single(stub.Applied));
+    }
+
+    [DbusFact]
+    public async Task HelperAbsent_ThrowsHelperUnavailableWithRemediation()
+    {
+        var error = await Assert.ThrowsAsync<HelperUnavailable>(
+            () => new WaylandBackend(bus.Address).GetFocusedWindowAsync());
+
+        Assert.Equal(3, error.ExitCode);
+        Assert.Equal("dev.blange.Tiler", error.BusName);
+        Assert.Contains("run `tiler install-helper`; after install a shell restart may be required", error.Detail);
+    }
+
+    /// <summary>
+    /// In-process only: AC2's 150 ms budget for the helper-absent path, measured over a fresh
+    /// connection each round. Whole-process spawn time is not claimed here.
+    /// </summary>
+    [DbusFact]
+    public async Task HelperAbsent_FailurePathP95Under150ms()
+    {
+        var samples = new List<double>(20);
+        var failures = 0;
+        for (var round = 0; round < 20; round++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            try
+            {
+                await new WaylandBackend(bus.Address).GetFocusedWindowAsync();
+            }
+            catch (HelperUnavailable)
+            {
+                failures++;
+            }
+
+            samples.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+
+        samples.Sort();
+        var p95 = samples[(int)Math.Ceiling(samples.Count * 0.95) - 1];
+        Assert.Equal(20, failures);
+        Assert.True(p95 < 150, $"helper-absent p95 was {p95:F1} ms, budget 150 ms");
+    }
+
+    [DbusFact]
+    public async Task StaleVersion_WarnsButStillTiles()
+    {
+        await using var stub = await StubHelper.StartAsync(bus.Address);
+        stub.Version = "0.9.0";
+        var diagnostics = new StringWriter();
+
+        await new WaylandBackend(bus.Address, diagnostics).ApplyRectangleAsync(42, new TileRect(0, 32, 960, 1168));
+
+        Assert.Contains("helper version 0.9.0, expected 1.0.0", diagnostics.ToString());
+        Assert.Equal((42u, 0, 32, 960u, 1168u), Assert.Single(stub.Applied));
+    }
+}

@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <AdditionalFiles Include="Dbus/Windows.xml" DBusGeneratorMode="Proxy" />
+    <AdditionalFiles Include="Dbus/Tiler.xml" DBusGeneratorMode="Proxy" />
   </ItemGroup>
 
   <ItemGroup>
