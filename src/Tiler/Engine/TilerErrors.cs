@@ -43,6 +43,16 @@ public sealed class WindowNotTileable(ulong windowId, string reason) : TilerExce
     public string Reason { get; } = reason;
 }
 
+// The calculator is window-free, so WindowNotTileable's window id does not fit here.
+public sealed class MonitorTooSmall(int computedWidth, int computedHeight) : TilerException(
+    4,
+    "monitor too small for this position",
+    $"computed tile {computedWidth}x{computedHeight} is below the {TileCalculator.MIN_TILE_SIZE}px minimum")
+{
+    public int ComputedWidth { get; } = computedWidth;
+    public int ComputedHeight { get; } = computedHeight;
+}
+
 public sealed class HelperUnavailable(string busName, string remediation) : TilerException(
     3,
     "tiler helper not active",
