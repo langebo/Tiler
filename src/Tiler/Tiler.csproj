@@ -16,4 +16,9 @@
     <AdditionalFiles Include="Dbus/Windows.xml" DBusGeneratorMode="Proxy" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The parity test compares against the still-shipping Repositioner.CalculatePosition. -->
+    <InternalsVisibleTo Include="Tiler.Tests" />
+  </ItemGroup>
+
 </Project>
