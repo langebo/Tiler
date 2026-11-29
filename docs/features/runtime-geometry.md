@@ -47,8 +47,11 @@ WorkHeight, Name }` (see architecture/backends.md). All coordinates are screen-a
 
 ## Verification acceptance (v1)
 
-- Dual-monitor Xvfb (1920×1080 + 2560×1440, offset): tiling from each monitor produces
-  correct screen-absolute rects (integration test).
+- Dual-monitor rects: the screen-absolute math is covered per monitor
+  (`X11MonitorWorkAreaTests`, two monitors fed through the shipped loop). The dual-screen Xvfb
+  read-back that used to be promised here is waived for TL-203 — a bare Xvfb cannot be given a
+  second RandR monitor (`docs/architecture/backends.md`), so no integration test against two
+  real X11 monitors exists yet; it stays open until one does.
 - Wayland dual-monitor (manual matrix): top bar excluded from `Full`, per-monitor
   work areas respected.
 - Disconnecting the focused monitor and re-issuing the command works without restart
