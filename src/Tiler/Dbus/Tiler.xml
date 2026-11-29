@@ -1,0 +1,24 @@
+<node>
+   <interface name="dev.blange.Tiler">
+      <method name="List">
+         <arg type="s" direction="out" name="windows" />
+      </method>
+      <method name="GetFocused">
+         <arg type="u" direction="out" name="winid" />
+         <arg type="s" direction="out" name="title" />
+      </method>
+      <method name="GetMonitors">
+         <arg type="s" direction="out" name="monitors" />
+      </method>
+      <method name="MoveResize">
+         <arg type="u" direction="in" name="winid" />
+         <arg type="i" direction="in" name="x" />
+         <arg type="i" direction="in" name="y" />
+         <arg type="u" direction="in" name="width" />
+         <arg type="u" direction="in" name="height" />
+      </method>
+      <method name="Version">
+         <arg type="s" direction="out" name="version" />
+      </method>
+   </interface>
+</node>
