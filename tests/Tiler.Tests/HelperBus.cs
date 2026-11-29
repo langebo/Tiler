@@ -77,31 +77,39 @@ internal static class HelperBus
         startInfo.ArgumentList.Add("--print-address");
         startInfo.ArgumentList.Add("--print-pid");
         startInfo.ArgumentList.Add("--fork");
-        using var launcher = Process.Start(startInfo);
-        if (launcher is null)
+        try
         {
-            return new(null, 0, $"`{daemon}` could not be started");
-        }
+            using var launcher = Process.Start(startInfo);
+            if (launcher is null)
+            {
+                return new(null, 0, $"`{daemon}` could not be started");
+            }
 
-        var address = ReadLine(launcher.StandardOutput);
-        var pid = ReadLine(launcher.StandardOutput);
-        if (!launcher.WaitForExit((int)BUS_TIMEOUT.TotalMilliseconds))
+            var address = ReadLine(launcher.StandardOutput);
+            var pid = ReadLine(launcher.StandardOutput);
+            if (!launcher.WaitForExit((int)BUS_TIMEOUT.TotalMilliseconds))
+            {
+                return new(null, 0, $"`{daemon} --session` did not exit within {BUS_TIMEOUT.TotalSeconds} s");
+            }
+
+            if (address is not { Length: > 0 } || !int.TryParse(pid, out var busPid))
+            {
+                // The daemon's own complaint is the only readable trace when it refuses to start.
+                var stderr = launcher.StandardError.ReadToEnd().Trim();
+                return new(null, 0, stderr.Length == 0
+                    ? $"`{daemon} --session` printed no bus address"
+                    : $"`{daemon} --session` printed no bus address: {stderr}");
+            }
+
+            return UnusableReason(address) is { } failure
+                ? new(null, 0, $"the private bus {address} is unusable: {failure}")
+                : new(address, busPid, null);
+        }
+        catch (Exception error)
         {
-            return new(null, 0, $"`{daemon} --session` did not exit within {BUS_TIMEOUT.TotalSeconds} s");
+            // Nothing here may escape: this runs in a static initializer during test discovery.
+            return new(null, 0, $"`{daemon} --session` could not be run: {error.Message}");
         }
-
-        if (address is not { Length: > 0 } || !int.TryParse(pid, out var busPid))
-        {
-            // The daemon's own complaint is the only readable trace when it refuses to start.
-            var stderr = launcher.StandardError.ReadToEnd().Trim();
-            return new(null, 0, stderr.Length == 0
-                ? $"`{daemon} --session` printed no bus address"
-                : $"`{daemon} --session` printed no bus address: {stderr}");
-        }
-
-        return UnusableReason(address) is { } failure
-            ? new(null, 0, $"the private bus {address} is unusable: {failure}")
-            : new(address, busPid, null);
     }
 
     /// <summary>One bounded attempt at <paramref name="address"/>; `null` means it is a usable bus.</summary>
@@ -127,8 +135,10 @@ internal static class HelperBus
         {
             return reader.ReadLineAsync().WaitAsync(BUS_TIMEOUT).GetAwaiter().GetResult();
         }
-        catch (TimeoutException)
+        catch (Exception)
         {
+            // More than a timeout: a launcher that stays silent leaves the first read pending, so
+            // the second one throws "the stream is currently in use".
             return null;
         }
     }
