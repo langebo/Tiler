@@ -1,4 +1,5 @@
 using CommandLine;
+using Tiler.Engine;
 
 namespace Tiler;
 
