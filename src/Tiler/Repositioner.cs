@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tiler.DBus;
 using Tmds.DBus.Protocol;
 using Tmds.DBus.SourceGenerator;
+using Tiler.Engine;
 
 namespace Tiler;
 

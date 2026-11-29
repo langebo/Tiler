@@ -30,8 +30,8 @@ This subsumes the current special-cased arithmetic in `Repositioner.CalculatePos
 cellW = floor(workWidth / cols);        cellH = floor(workHeight / rows)
 x     = workX + colStart * cellW
 y     = workY + rowStart * cellH
-w     = (colSpan == cols) ? workX + workWidth - x : colSpan * cellW
-h     = (rowSpan == rows) ? workY + workHeight - y : rowSpan * cellH
+w     = (colStart + colSpan == cols) ? workX + workWidth - x : colSpan * cellW
+h     = (rowStart + rowSpan == rows) ? workY + workHeight - y : rowSpan * cellH
 ```
 
 The remainder distribution rule: **the trailing cell absorbs the leftover pixels**

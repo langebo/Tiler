@@ -1,4 +1,4 @@
-namespace Tiler;
+namespace Tiler.Engine;
 
 public enum Position
 {
