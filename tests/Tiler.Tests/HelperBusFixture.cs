@@ -4,64 +4,30 @@ using Xunit;
 namespace Tiler.Tests;
 
 /// <summary>
-/// A session bus for the Wayland wire tests, resolved in two steps: a private `dbus-daemon`
-/// (CI) or the live user bus (<see cref="HelperBus.UnavailableReason"/> has already vetted it
-/// when a <see cref="DbusFactAttribute"/> test runs). One bus per test class; each test claims
-/// the helper's name with its own <see cref="StubHelper"/> and releases it on teardown.
+/// The bus the Wayland wire tests run on, taken from the single resolution in
+/// <see cref="HelperBus.Bus"/>: a private `dbus-daemon` where one starts (CI), else the live user
+/// bus the resolution already vetted. One bus per test class; each test claims the helper's name
+/// with its own <see cref="StubHelper"/> and releases it on teardown.
 /// </summary>
-public sealed class HelperBusFixture : IAsyncLifetime
+public sealed class HelperBusFixture : IDisposable
 {
-    private int _privateBusPid;
+    // Only [DbusFact] tests read this, and they run only when no reason was recorded.
+    public string Address => HelperBus.Bus.Address!;
 
-    /// <summary>The D-Bus address both the stub and the backend under test connect to.</summary>
-    public string Address { get; private set; } = string.Empty;
-
-    public async Task InitializeAsync()
+    public void Dispose()
     {
-        if (HelperBus.FindOnPath("dbus-daemon") is { } daemon
-            && await LaunchPrivateBusAsync(daemon) is { Length: > 0 } privateAddress)
+        if (HelperBus.Bus.Pid <= 0)
         {
-            Address = privateAddress;
             return;
         }
 
-        Address = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS") ?? string.Empty;
-    }
-
-    public Task DisposeAsync()
-    {
-        if (_privateBusPid > 0)
+        try
         {
-            try
-            {
-                Process.GetProcessById(_privateBusPid).Kill();
-            }
-            catch (ArgumentException)
-            {
-                // Already gone; nothing to clean up.
-            }
+            Process.GetProcessById(HelperBus.Bus.Pid).Kill();
         }
-
-        return Task.CompletedTask;
-    }
-
-    private async Task<string?> LaunchPrivateBusAsync(string daemon)
-    {
-        var startInfo = new ProcessStartInfo(daemon) { RedirectStandardOutput = true };
-        startInfo.ArgumentList.Add("--session");
-        startInfo.ArgumentList.Add("--print-address");
-        startInfo.ArgumentList.Add("--print-pid");
-        startInfo.ArgumentList.Add("--fork");
-        using var launcher = Process.Start(startInfo);
-        if (launcher is null)
+        catch (ArgumentException)
         {
-            return null;
+            // Already gone; nothing to clean up.
         }
-
-        var address = await launcher.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        var pid = await launcher.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        await launcher.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        _privateBusPid = int.TryParse(pid, out var parsed) ? parsed : 0;
-        return address;
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Tmds.DBus.Protocol;
 
 namespace Tiler.Tests;
@@ -13,34 +14,122 @@ internal static class HelperBus
     internal const string BusName = "dev.blange.Tiler";
     internal const string ObjectPath = "/dev/blange/Tiler";
 
-    // Resolved once: for the live user bus the pre-flight probe owns a connection, and a real
-    // helper extension installed on this machine must never be shadowed by the stub.
-    internal static string? UnavailableReason { get; } = Resolve();
+    // Bounded so a stand-in or a wedged launcher turns into a skip reason, not a hung suite.
+    private static readonly TimeSpan BUS_TIMEOUT = TimeSpan.FromSeconds(5);
 
-    /// <summary>Same three-step chain the fixture launches from; `null` means a bus is obtainable.</summary>
-    private static string? Resolve()
+    // Resolved once: the same record both gates the [DbusFact] tests and supplies the fixture's
+    // address, so "a bus was obtained" is one decision. For the live user bus the probe also owns
+    // a connection, and a real helper extension installed on this machine must never be shadowed
+    // by the stub.
+    internal static BusResolution Bus { get; } = Resolve();
+
+    // The two-step chain: a private `dbus-daemon` (CI), else the live user bus. A null Reason means
+    // a bus was found and is usable.
+    private static BusResolution Resolve()
     {
-        if (FindOnPath("dbus-daemon") is not null)
+        var failures = new List<string>();
+
+        if (FindOnPath("dbus-daemon") is { } daemon)
         {
-            return null;
+            var launched = LaunchPrivateBus(daemon);
+            if (launched.Reason is null)
+            {
+                return launched;
+            }
+
+            failures.Add(launched.Reason);
+        }
+        else
+        {
+            failures.Add("no `dbus-daemon` on PATH");
         }
 
-        if (Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS") is not { Length: > 0 } address)
+        if (Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS") is not { Length: > 0 } live)
         {
-            return "no `dbus-daemon` on PATH and $DBUS_SESSION_BUS_ADDRESS is unset";
+            failures.Add("$DBUS_SESSION_BUS_ADDRESS is unset");
+        }
+        else if (UnusableReason(live) is { } reason)
+        {
+            failures.Add($"the live user bus {live} is unusable: {reason}");
+        }
+        else
+        {
+            return new(live, 0, null);
         }
 
+        return new(null, 0, string.Join("; ", failures));
+    }
+
+    /// <summary>
+    /// A private bus gets an explicit listen address: without one, `dbus-daemon --session` asks the
+    /// environment for a socket path and refuses to start where that is unset (CI).
+    /// </summary>
+    private static BusResolution LaunchPrivateBus(string daemon)
+    {
+        var socketPath = Path.Combine(Path.GetTempPath(), $"tiler-test-bus-{Environment.ProcessId}");
+        var startInfo = new ProcessStartInfo(daemon)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        startInfo.ArgumentList.Add("--session");
+        startInfo.ArgumentList.Add($"--address=unix:path={socketPath}");
+        startInfo.ArgumentList.Add("--print-address");
+        startInfo.ArgumentList.Add("--print-pid");
+        startInfo.ArgumentList.Add("--fork");
+        using var launcher = Process.Start(startInfo);
+        if (launcher is null)
+        {
+            return new(null, 0, $"`{daemon}` could not be started");
+        }
+
+        var address = ReadLine(launcher.StandardOutput);
+        var pid = ReadLine(launcher.StandardOutput);
+        if (!launcher.WaitForExit((int)BUS_TIMEOUT.TotalMilliseconds))
+        {
+            return new(null, 0, $"`{daemon} --session` did not exit within {BUS_TIMEOUT.TotalSeconds} s");
+        }
+
+        if (address is not { Length: > 0 } || !int.TryParse(pid, out var busPid))
+        {
+            // The daemon's own complaint is the only readable trace when it refuses to start.
+            var stderr = launcher.StandardError.ReadToEnd().Trim();
+            return new(null, 0, stderr.Length == 0
+                ? $"`{daemon} --session` printed no bus address"
+                : $"`{daemon} --session` printed no bus address: {stderr}");
+        }
+
+        return UnusableReason(address) is { } failure
+            ? new(null, 0, $"the private bus {address} is unusable: {failure}")
+            : new(address, busPid, null);
+    }
+
+    /// <summary>One bounded attempt at <paramref name="address"/>; `null` means it is a usable bus.</summary>
+    private static string? UnusableReason(string address)
+    {
         try
         {
             using var connection = new Connection(address);
-            connection.ConnectAsync().GetAwaiter().GetResult();
-            return NameOwnerAsync(connection).GetAwaiter().GetResult() is null
+            connection.ConnectAsync().AsTask().WaitAsync(BUS_TIMEOUT).GetAwaiter().GetResult();
+            return NameOwnerAsync(connection).WaitAsync(BUS_TIMEOUT).GetAwaiter().GetResult() is null
                 ? null
-                : $"a real helper owns {BusName} on the live user bus {address}";
+                : $"a real helper owns {BusName}";
         }
         catch (Exception error)
         {
-            return $"the live user bus {address} is unreachable: {error.Message}";
+            return error.Message;
+        }
+    }
+
+    private static string? ReadLine(StreamReader reader)
+    {
+        try
+        {
+            return reader.ReadLineAsync().WaitAsync(BUS_TIMEOUT).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException)
+        {
+            return null;
         }
     }
 
@@ -118,3 +207,6 @@ internal static class HelperBus
     private static readonly MessageValueReader<uint> ReadUInt32 =
         static (Message message, object? _) => message.GetBodyReader().ReadUInt32();
 }
+
+/// <summary>A resolved session bus, or why none could be obtained; `Pid` is 0 unless one was launched.</summary>
+internal sealed record BusResolution(string? Address, int Pid, string? Reason);
