@@ -1,10 +1,13 @@
+using Tiler.Backends.X11;
+using Tiler.Engine;
+
 namespace Tiler.X11.Tests;
 
 /// <summary>
 /// Opens the display under test, retrying a transient failure: a display that is up still answers
 /// XOpenDisplay with NULL for roughly one attempt in a hundred (server up, client sends a setup
 /// request without the auth cookie), so a single attempt cannot decide that the display is gone.
-/// A display that really is missing fails every attempt and surfaces as the same BackendException.
+/// A display that really is missing fails every attempt and surfaces as the same NoDisplay.
 /// </summary>
 internal static class TestDisplay
 {
@@ -19,7 +22,7 @@ internal static class TestDisplay
             {
                 return X11Wire.Open(displayName);
             }
-            catch (BackendException) when (attempt < ATTEMPTS)
+            catch (NoDisplay) when (attempt < ATTEMPTS)
             {
                 Thread.Sleep(RETRY_DELAY_MS);
             }

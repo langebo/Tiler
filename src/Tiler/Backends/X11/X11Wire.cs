@@ -1,11 +1,13 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Tiler.Engine;
 
-namespace Tiler.X11;
+namespace Tiler.Backends.X11;
 
 /// <summary>
 /// One open X display plus the thin property/geometry helpers the backend and the EWMH
-/// fake share. Everything is synchronous: a spike needs no async and Xlib is blocking.
+/// test fixture share. Everything is synchronous: a single-shot CLI has nothing to overlap
+/// and Xlib is blocking anyway.
 /// </summary>
 internal sealed unsafe class X11Wire : IDisposable
 {
@@ -29,14 +31,14 @@ internal sealed unsafe class X11Wire : IDisposable
         nint display;
         if (displayName is null)
         {
-            display = Xlib.OpenDisplay(null);
+            display = X11Native.OpenDisplay(null);
         }
         else
         {
             var name = Marshal.StringToCoTaskMemUTF8(displayName);
             try
             {
-                display = Xlib.OpenDisplay((byte*)name);
+                display = X11Native.OpenDisplay((byte*)name);
             }
             finally
             {
@@ -46,16 +48,15 @@ internal sealed unsafe class X11Wire : IDisposable
 
         if (display == 0)
         {
-            throw new BackendException(BackendError.NoDisplay,
-                $"no X display at '{displayName ?? Environment.GetEnvironmentVariable("DISPLAY")}': XOpenDisplay failed; run under X11 or xvfb-run -a");
+            throw new NoDisplay(displayName ?? Environment.GetEnvironmentVariable("DISPLAY"));
         }
 
-        return new X11Wire(display, Xlib.DefaultRootWindow(display), displayName ?? Environment.GetEnvironmentVariable("DISPLAY") ?? "");
+        return new X11Wire(display, X11Native.DefaultRootWindow(display), displayName ?? Environment.GetEnvironmentVariable("DISPLAY") ?? "");
     }
 
-    public void Dispose() => Xlib.CloseDisplay(Display);
+    public void Dispose() => X11Native.CloseDisplay(Display);
 
-    public void Sync() => Xlib.Sync(Display, 0);
+    public void Sync() => X11Native.Sync(Display, 0);
 
     public nint Atom(string name)
     {
@@ -65,14 +66,14 @@ internal sealed unsafe class X11Wire : IDisposable
         }
 
         using var encoded = new Utf8String(name);
-        atom = Xlib.InternAtom(Display, encoded.Pointer, 0);
+        atom = X11Native.InternAtom(Display, encoded.Pointer, 0);
         _atoms[name] = atom;
         return atom;
     }
 
     public string AtomName(nint atom)
     {
-        var name = Xlib.GetAtomName(Display, atom);
+        var name = X11Native.GetAtomName(Display, atom);
         if (name is null)
         {
             return "";
@@ -84,7 +85,7 @@ internal sealed unsafe class X11Wire : IDisposable
         }
         finally
         {
-            Xlib.Free(name);
+            X11Native.Free(name);
         }
     }
 
@@ -96,8 +97,8 @@ internal sealed unsafe class X11Wire : IDisposable
         nuint count;
         nuint bytesAfter;
         byte* data;
-        if (Xlib.GetWindowProperty(Display, window, property, 0, 1024, 0, requiredType,
-                &actualType, &format, &count, &bytesAfter, &data) != Xlib.Success || data is null)
+        if (X11Native.GetWindowProperty(Display, window, property, 0, 1024, 0, requiredType,
+                &actualType, &format, &count, &bytesAfter, &data) != X11Native.Success || data is null)
         {
             return [];
         }
@@ -119,7 +120,7 @@ internal sealed unsafe class X11Wire : IDisposable
         }
         finally
         {
-            Xlib.Free(data);
+            X11Native.Free(data);
         }
     }
 
@@ -130,8 +131,8 @@ internal sealed unsafe class X11Wire : IDisposable
         nuint count;
         nuint bytesAfter;
         byte* data;
-        if (Xlib.GetWindowProperty(Display, window, property, 0, 1024, 0, Xlib.AnyPropertyType,
-                &actualType, &format, &count, &bytesAfter, &data) != Xlib.Success || data is null)
+        if (X11Native.GetWindowProperty(Display, window, property, 0, 1024, 0, X11Native.AnyPropertyType,
+                &actualType, &format, &count, &bytesAfter, &data) != X11Native.Success || data is null)
         {
             return [];
         }
@@ -142,7 +143,7 @@ internal sealed unsafe class X11Wire : IDisposable
         }
         finally
         {
-            Xlib.Free(data);
+            X11Native.Free(data);
         }
     }
 
@@ -150,7 +151,7 @@ internal sealed unsafe class X11Wire : IDisposable
     {
         fixed (long* data = values)
         {
-            Xlib.ChangeProperty(Display, window, Atom(property), Atom(type), 32, Xlib.PropModeReplace, (byte*)data, values.Length);
+            X11Native.ChangeProperty(Display, window, Atom(property), Atom(type), 32, X11Native.PropModeReplace, (byte*)data, values.Length);
         }
 
         Sync();
@@ -160,7 +161,7 @@ internal sealed unsafe class X11Wire : IDisposable
     {
         fixed (byte* data = Encoding.UTF8.GetBytes(value))
         {
-            Xlib.ChangeProperty(Display, window, Atom(property), Atom("UTF8_STRING"), 8, Xlib.PropModeReplace, data, value.Length);
+            X11Native.ChangeProperty(Display, window, Atom(property), Atom("UTF8_STRING"), 8, X11Native.PropModeReplace, data, value.Length);
         }
 
         Sync();
@@ -168,16 +169,16 @@ internal sealed unsafe class X11Wire : IDisposable
 
     public void DeleteProperty(nint window, string property)
     {
-        Xlib.DeleteProperty(Display, window, Atom(property));
+        X11Native.DeleteProperty(Display, window, Atom(property));
         Sync();
     }
 
     public XWindowAttributes Attributes(nint window)
     {
         XWindowAttributes attributes;
-        if (Xlib.GetWindowAttributes(Display, window, &attributes) == 0)
+        if (X11Native.GetWindowAttributes(Display, window, &attributes) == 0)
         {
-            throw new BackendException(BackendError.WindowNotTileable, $"XGetWindowAttributes failed for 0x{window:x}: window is gone");
+            throw new WindowNotTileable((ulong)window, "window is gone (XGetWindowAttributes failed)");
         }
 
         return attributes;
@@ -189,14 +190,14 @@ internal sealed unsafe class X11Wire : IDisposable
         nint parent;
         nint* children;
         uint count;
-        if (Xlib.QueryTree(Display, window, &root, &parent, &children, &count) == 0)
+        if (X11Native.QueryTree(Display, window, &root, &parent, &children, &count) == 0)
         {
-            throw new BackendException(BackendError.WindowNotTileable, $"XQueryTree failed for 0x{window:x}: window is gone");
+            throw new WindowNotTileable((ulong)window, "window is gone (XQueryTree failed)");
         }
 
         if (children != null)
         {
-            Xlib.Free(children);
+            X11Native.Free(children);
         }
 
         return parent;
@@ -208,9 +209,9 @@ internal sealed unsafe class X11Wire : IDisposable
         int x;
         int y;
         nint child;
-        if (Xlib.TranslateCoordinates(Display, window, Root, 0, 0, &x, &y, &child) == 0)
+        if (X11Native.TranslateCoordinates(Display, window, Root, 0, 0, &x, &y, &child) == 0)
         {
-            throw new BackendException(BackendError.ApplyFailed, $"XTranslateCoordinates failed for 0x{window:x}");
+            throw new WindowNotTileable((ulong)window, "window is gone (XTranslateCoordinates failed)");
         }
 
         return (x, y);
@@ -225,9 +226,9 @@ internal sealed unsafe class X11Wire : IDisposable
         uint height;
         uint borderWidth;
         uint depth;
-        if (Xlib.GetGeometry(Display, window, &root, &x, &y, &width, &height, &borderWidth, &depth) == 0)
+        if (X11Native.GetGeometry(Display, window, &root, &x, &y, &width, &height, &borderWidth, &depth) == 0)
         {
-            throw new BackendException(BackendError.WindowNotTileable, $"XGetGeometry failed for 0x{window:x}: window is gone");
+            throw new WindowNotTileable((ulong)window, "window is gone (XGetGeometry failed)");
         }
 
         var origin = window == Root ? (X: 0, Y: 0) : TranslateToRoot(window);
@@ -236,7 +237,7 @@ internal sealed unsafe class X11Wire : IDisposable
 
     public void MoveResize(nint window, int x, int y, uint width, uint height)
     {
-        Xlib.MoveResizeWindow(Display, window, x, y, width, height);
+        X11Native.MoveResizeWindow(Display, window, x, y, width, height);
         Sync();
     }
 }

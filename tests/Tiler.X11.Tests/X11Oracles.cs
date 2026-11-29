@@ -2,15 +2,15 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace Tiler.X11;
+namespace Tiler.X11.Tests;
 
 internal record XrandrMonitor(string Name, int X, int Y, int Width, int Height);
 
 internal record XwininfoGeometry(int X, int Y, int Width, int Height, int BorderWidth);
 
 /// <summary>
-/// Independent read-back: the values xrandr and xwininfo report, parsed here so the spike and
-/// the tests compare the backend against the X tools rather than against themselves.
+/// Independent read-back: the values xrandr and xwininfo report, parsed here so the tests
+/// compare the backend against the X tools rather than against themselves.
 /// </summary>
 internal static partial class X11Oracles
 {

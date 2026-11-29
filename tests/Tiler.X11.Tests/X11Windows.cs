@@ -1,4 +1,6 @@
-namespace Tiler.X11;
+using Tiler.Backends.X11;
+
+namespace Tiler.X11.Tests;
 
 /// <summary>
 /// The "tiny EWMH fake" from docs/architecture/backends.md, in Xlib instead of xdotool so no
@@ -13,7 +15,7 @@ internal sealed unsafe class X11Windows(X11Wire wire) : IDisposable
     public nint CreatePlain(int x, int y, uint width, uint height)
     {
         var window = Create(x, y, width, height);
-        Xlib.MapWindow(wire.Display, window);
+        X11Native.MapWindow(wire.Display, window);
         wire.Sync();
         return window;
     }
@@ -22,8 +24,8 @@ internal sealed unsafe class X11Windows(X11Wire wire) : IDisposable
     {
         var window = Create(x, y, width, height);
         var attributes = new XSetWindowAttributes { OverrideRedirect = 1 };
-        Xlib.ChangeWindowAttributes(wire.Display, window, Xlib.CWOverrideRedirect, &attributes);
-        Xlib.MapWindow(wire.Display, window);
+        X11Native.ChangeWindowAttributes(wire.Display, window, X11Native.CWOverrideRedirect, &attributes);
+        X11Native.MapWindow(wire.Display, window);
         wire.Sync();
         return window;
     }
@@ -36,9 +38,9 @@ internal sealed unsafe class X11Windows(X11Wire wire) : IDisposable
     {
         var client = Create(0, 0, width, height);
         var frame = Create(x, y, width + (uint)(left + right), height + (uint)(top + bottom));
-        Xlib.ReparentWindow(wire.Display, client, frame, left, top);
-        Xlib.MapWindow(wire.Display, client);
-        Xlib.MapWindow(wire.Display, frame);
+        X11Native.ReparentWindow(wire.Display, client, frame, left, top);
+        X11Native.MapWindow(wire.Display, client);
+        X11Native.MapWindow(wire.Display, frame);
         wire.Sync();
         wire.SetCardinals(client, "_NET_FRAME_EXTENTS", "CARDINAL", left, top, right, bottom);
         return (frame, client);
@@ -53,7 +55,7 @@ internal sealed unsafe class X11Windows(X11Wire wire) : IDisposable
     {
         foreach (var window in _created)
         {
-            Xlib.DestroyWindow(wire.Display, window);
+            X11Native.DestroyWindow(wire.Display, window);
         }
 
         _created.Clear();
@@ -62,7 +64,7 @@ internal sealed unsafe class X11Windows(X11Wire wire) : IDisposable
 
     private nint Create(int x, int y, uint width, uint height)
     {
-        var window = Xlib.CreateSimpleWindow(wire.Display, wire.Root, x, y, width, height, 0, 0, 0);
+        var window = X11Native.CreateSimpleWindow(wire.Display, wire.Root, x, y, width, height, 0, 0, 0);
         _created.Add(window);
         return window;
     }

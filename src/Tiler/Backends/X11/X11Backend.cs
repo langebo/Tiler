@@ -1,19 +1,76 @@
-namespace Tiler.X11;
+using Tiler.Engine;
+using Monitor = Tiler.Engine.Monitor;
+
+namespace Tiler.Backends.X11;
 
 /// <summary>
-/// Spike X11 backend: the five operations from docs/architecture/backends.md, in the shapes
-/// the engine's IWindowBackend will need. Synchronous on purpose — TL-203 wraps it in the
-/// Task-based interface; an AOT spike gains nothing from async.
+/// The X11 backend from docs/architecture/backends.md: RANDR monitors with `_NET_WORKAREA`
+/// clipping, `_NET_LIST_OF_MONITORS` fallback, EWMH focus and frame-extent-aware apply. The
+/// wire is synchronous, so the task-returning contract is satisfied with completed tasks.
 /// </summary>
-internal sealed unsafe class X11SpikeBackend(X11Wire wire)
+internal sealed unsafe class X11Backend : IWindowBackend
 {
+    private readonly string? _displayName;
+    private X11Wire? _wire;
+
+    /// <param name="displayName">`null` → read `$DISPLAY` on first use.</param>
+    /// <param name="wire">A display the caller already opened and owns (tests, other displays).</param>
+    public X11Backend(string? displayName = null, X11Wire? wire = null)
+    {
+        _displayName = displayName;
+        _wire = wire;
+    }
+
     public string Name => "x11";
 
-    /// <summary>"randr" when RRGetMonitors answered, "fallback" when the EWMH properties did.</summary>
+    /// <summary>"randr" when XRRGetMonitors answered, "fallback" when the EWMH properties did.</summary>
     public string MonitorSource { get; private set; } = "unknown";
 
-    /// <summary>Server RANDR version, or "none" when the extension is disabled (fallback path).</summary>
+    /// <summary>Server RANDR version, or "none" when the extension is disabled or absent.</summary>
     public string RandRVersion { get; private set; } = "none";
+
+    public Task<IReadOnlyList<Monitor>> GetMonitorsAsync() => Task.FromResult(GetMonitors());
+
+    public Task<FocusResult?> GetFocusedWindowAsync() => Task.FromResult(GetFocusedWindow());
+
+    public Task ApplyRectangleAsync(ulong windowId, TileRect rect)
+    {
+        ApplyRectangle(windowId, rect);
+        return Task.CompletedTask;
+    }
+
+    public Task<HealthStatus> CheckAsync() => Task.FromResult(Check());
+
+    // The display lives as long as the process; tests hand in a wire they dispose themselves.
+    private X11Wire Wire => _wire ??= X11Wire.Open(Display);
+
+    private string? Display => _displayName ?? Environment.GetEnvironmentVariable("DISPLAY");
+
+    /// <summary>
+    /// The three states `tiler doctor` tells apart (TL-203): no `$DISPLAY`, an unreachable
+    /// server, and RANDR missing while the EWMH fallback still works.
+    /// </summary>
+    private HealthStatus Check()
+    {
+        if (string.IsNullOrEmpty(Display))
+        {
+            return new HealthStatus(false, "no $DISPLAY");
+        }
+
+        try
+        {
+            Wire.Sync();
+        }
+        catch (NoDisplay)
+        {
+            return new HealthStatus(false, $"X server unreachable: DISPLAY is \"{Display}\"");
+        }
+
+        GetMonitors();
+        return MonitorSource == "randr"
+            ? new HealthStatus(true, $"RANDR {RandRVersion}")
+            : new HealthStatus(true, "RANDR unavailable, using EWMH fallback");
+    }
 
     public IReadOnlyList<Monitor> GetMonitors()
     {
@@ -30,7 +87,7 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
     /// <summary>null means "no focusable window" (focus on root/None).</summary>
     public FocusResult? GetFocusedWindow()
     {
-        var active = wire.ReadLongs(wire.Root, wire.Atom("_NET_ACTIVE_WINDOW"), wire.Atom("WINDOW"));
+        var active = Wire.ReadLongs(Wire.Root, Wire.Atom("_NET_ACTIVE_WINDOW"), Wire.Atom("WINDOW"));
         if (active.Length == 0 || active[0] == 0)
         {
             return null;
@@ -38,15 +95,16 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
 
         var window = (nint)active[0];
         var rect = GetClientRect((ulong)window);
-        return new FocusResult((ulong)window, Title(window), MonitorFor(GetMonitors(), rect), rect.X, rect.Y, rect.Width, rect.Height);
+        var monitor = TargetMonitor(GetMonitors(), (ulong)window, rect);
+        return new FocusResult((ulong)window, Title(window), monitor, rect.X, rect.Y, rect.Width, rect.Height);
     }
 
     /// <summary>Client area (the part a tile covers) in screen-absolute coordinates.</summary>
     public TileRect GetClientRect(ulong windowId)
     {
         var window = (nint)windowId;
-        var attributes = wire.Attributes(window);
-        var (x, y) = wire.TranslateToRoot(window);
+        var attributes = Wire.Attributes(window);
+        var (x, y) = Wire.TranslateToRoot(window);
         return new TileRect(x, y, attributes.Width, attributes.Height);
     }
 
@@ -57,42 +115,38 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
     public (int X, int Y) GetFrameOrigin(ulong windowId)
     {
         var window = (nint)windowId;
-        var parent = wire.Parent(window);
-        return wire.TranslateToRoot(parent == wire.Root ? window : parent);
+        var parent = Wire.Parent(window);
+        return Wire.TranslateToRoot(parent == Wire.Root ? window : parent);
     }
 
     /// <summary>Frame extents as (left top right bottom); all zero for a CSD window with no frame.</summary>
     public long[] GetFrameExtents(ulong windowId) =>
-        wire.ReadLongs((nint)windowId, wire.Atom("_NET_FRAME_EXTENTS"), wire.Atom("CARDINAL"));
-
-    public void EnsureTileable(ulong windowId)
-    {
-        if (wire.Attributes((nint)windowId).OverrideRedirect != 0)
-        {
-            throw new BackendException(BackendError.WindowNotTileable, $"window 0x{windowId:x} is override-redirect: not tileable");
-        }
-    }
+        Wire.ReadLongs((nint)windowId, Wire.Atom("_NET_FRAME_EXTENTS"), Wire.Atom("CARDINAL"));
 
     /// <summary>Places the client area exactly at <paramref name="rect"/>; absolute coordinates.</summary>
     public void ApplyRectangle(ulong windowId, TileRect rect)
     {
-        EnsureTileable(windowId);
+        if (Wire.Attributes((nint)windowId).OverrideRedirect != 0)
+        {
+            throw new WindowNotTileable(windowId, "override-redirect: popups, dialogs and docks are not tileable");
+        }
+
         var window = (nint)windowId;
         var extents = GetFrameExtents(windowId);
         if (extents.Length == 4 && (extents[0] | extents[1] | extents[2] | extents[3]) != 0)
         {
             var (left, top, right, bottom) = (extents[0], extents[1], extents[2], extents[3]);
-            var frame = wire.Parent(window);
-            wire.MoveResize(frame,
+            var frame = Wire.Parent(window);
+            Wire.MoveResize(frame,
                 rect.X - (int)left, rect.Y - (int)top,
                 (uint)(rect.Width + left + right), (uint)(rect.Height + top + bottom));
             // shortcut: no window manager under Xvfb to resize the client after a frame resize;
             // a real WM does this itself, so set the client size explicitly too.
-            wire.MoveResize(window, (int)left, (int)top, (uint)rect.Width, (uint)rect.Height);
+            Wire.MoveResize(window, (int)left, (int)top, (uint)rect.Width, (uint)rect.Height);
             return;
         }
 
-        wire.MoveResize(window, rect.X, rect.Y, (uint)rect.Width, (uint)rect.Height);
+        Wire.MoveResize(window, rect.X, rect.Y, (uint)rect.Width, (uint)rect.Height);
     }
 
     private List<Monitor>? ReadRandRMonitors()
@@ -103,7 +157,12 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
         int opcode;
         int firstEvent;
         int firstError;
-        if (Xlib.QueryExtension(wire.Display, extension.Pointer, &opcode, &firstEvent, &firstError) == 0)
+        if (X11Native.QueryExtension(Wire.Display, extension.Pointer, &opcode, &firstEvent, &firstError) == 0)
+        {
+            return null;
+        }
+
+        if (XrandrNative.QueryVersion == null || XrandrNative.GetMonitors == null || XrandrNative.FreeMonitors == null)
         {
             return null;
         }
@@ -111,14 +170,14 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
         // RRGetMonitors needs Xrandr >= 1.4.
         int major;
         int minor;
-        if (Xrandr.QueryVersion(wire.Display, &major, &minor) == 0 || major * 100 + minor < 104)
+        if (XrandrNative.QueryVersion(Wire.Display, &major, &minor) == 0 || major * 100 + minor < 104)
         {
             return null;
         }
 
         RandRVersion = $"{major}.{minor}";
         int count;
-        var info = Xrandr.GetMonitors(wire.Display, wire.Root, 1, &count);
+        var info = XrandrNative.GetMonitors(Wire.Display, Wire.Root, 1, &count);
         if (info is null || count <= 0)
         {
             return null;
@@ -136,14 +195,14 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
                 // geometry clipped to _NET_WORKAREA (what GDK does); no property -> full monitor.
                 var work = Intersect(geometry, screenWorkArea) ?? geometry;
                 monitors.Add(new Monitor((uint)monitor.Name, monitor.X, monitor.Y, monitor.Width, monitor.Height,
-                    work.X, work.Y, work.Width, work.Height, wire.AtomName(monitor.Name)));
+                    work.X, work.Y, work.Width, work.Height, Wire.AtomName(monitor.Name)));
             }
 
             return monitors;
         }
         finally
         {
-            Xrandr.FreeMonitors(info);
+            XrandrNative.FreeMonitors(info);
         }
     }
 
@@ -154,7 +213,7 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
 
         // shortcut: _NET_LIST_OF_MONITORS is a draft EWMH property with no published layout
         // and no producer in a bare Xvfb; read flat CARDINAL rects (x, y, width, height) each.
-        var list = wire.ReadLongs(wire.Root, wire.Atom("_NET_LIST_OF_MONITORS"), Xlib.AnyPropertyType);
+        var list = Wire.ReadLongs(Wire.Root, Wire.Atom("_NET_LIST_OF_MONITORS"), X11Native.AnyPropertyType);
         for (var i = 0; i + 3 < list.Length; i += 4)
         {
             var geometry = new TileRect((int)list[i], (int)list[i + 1], (int)list[i + 2], (int)list[i + 3]);
@@ -170,15 +229,15 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
             return monitors;
         }
 
-        var root = wire.Geometry(wire.Root);
+        var root = Wire.Geometry(Wire.Root);
         var rootWork = Intersect(root, desktopWorkArea) ?? root;
         return [new Monitor(0, root.X, root.Y, root.Width, root.Height, rootWork.X, rootWork.Y, rootWork.Width, rootWork.Height, "root")];
     }
 
     private TileRect? ReadWorkArea()
     {
-        // _NET_WORKAREA holds one rect per desktop; the spike uses desktop 0.
-        var values = wire.ReadLongs(wire.Root, wire.Atom("_NET_WORKAREA"), wire.Atom("CARDINAL"));
+        // _NET_WORKAREA holds one rect per desktop; the first is the one in use.
+        var values = Wire.ReadLongs(Wire.Root, Wire.Atom("_NET_WORKAREA"), Wire.Atom("CARDINAL"));
         return values.Length >= 4
             ? new TileRect((int)values[0], (int)values[1], (int)values[2], (int)values[3])
             : null;
@@ -186,29 +245,46 @@ internal sealed unsafe class X11SpikeBackend(X11Wire wire)
 
     private string Title(nint window)
     {
-        var utf8 = wire.ReadBytes(window, wire.Atom("_NET_WM_NAME"));
+        var utf8 = Wire.ReadBytes(window, Wire.Atom("_NET_WM_NAME"));
         if (utf8.Length > 0)
         {
             return System.Text.Encoding.UTF8.GetString(utf8);
         }
 
-        // WM_NAME is ICCCM compound text/latin-1; good enough for a spike title.
-        return System.Text.Encoding.Latin1.GetString(wire.ReadBytes(window, wire.Atom("WM_NAME")));
+        // WM_NAME is ICCCM compound text/latin-1; good enough for a window title.
+        return System.Text.Encoding.Latin1.GetString(Wire.ReadBytes(window, Wire.Atom("WM_NAME")));
     }
 
-    private static uint MonitorFor(IReadOnlyList<Monitor> monitors, TileRect rect)
+    // Rule 1 of docs/features/runtime-geometry.md: the monitor under the window's center; its
+    // failure row: the window's top-left corner; nothing contains it -> the state is stale (5).
+    private static uint TargetMonitor(IReadOnlyList<Monitor> monitors, ulong windowId, TileRect rect)
     {
-        var (centerX, centerY) = (rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+        if (ContainingMonitor(monitors, rect.X + rect.Width / 2, rect.Y + rect.Height / 2) is { } byCenter)
+        {
+            return byCenter;
+        }
+
+        if (ContainingMonitor(monitors, rect.X, rect.Y) is { } byCorner)
+        {
+            return byCorner;
+        }
+
+        throw new MonitorStateStale(
+            $"window {windowId} at x={rect.X} y={rect.Y} {rect.Width}x{rect.Height} is on none of the {monitors.Count} reported monitor(s)");
+    }
+
+    private static uint? ContainingMonitor(IReadOnlyList<Monitor> monitors, int x, int y)
+    {
         foreach (var monitor in monitors)
         {
-            if (centerX >= monitor.X && centerX < monitor.X + monitor.Width &&
-                centerY >= monitor.Y && centerY < monitor.Y + monitor.Height)
+            if (x >= monitor.X && x < monitor.X + monitor.Width &&
+                y >= monitor.Y && y < monitor.Y + monitor.Height)
             {
                 return monitor.Id;
             }
         }
 
-        return monitors.Count > 0 ? monitors[0].Id : 0;
+        return null;
     }
 
     private static TileRect? Intersect(TileRect a, TileRect? b)

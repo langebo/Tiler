@@ -4,6 +4,8 @@
     <OutputType>Exe</OutputType>
     <!-- Shipped binary name; CI and packaging both invoke `tiler`. -->
     <AssemblyName>tiler</AssemblyName>
+    <!-- The X11 backend calls libX11/libXrandr through function pointers (Backends/X11/Native). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,6 +21,9 @@
   <ItemGroup>
     <!-- The parity test compares against the still-shipping Repositioner.CalculatePosition. -->
     <InternalsVisibleTo Include="Tiler.Tests" />
+    <!-- The Xvfb integration tests drive the X11 wire and native layer directly, and own the
+         EWMH fixture that writes the root properties a WM would write. -->
+    <InternalsVisibleTo Include="Tiler.X11.Tests" />
   </ItemGroup>
 
 </Project>

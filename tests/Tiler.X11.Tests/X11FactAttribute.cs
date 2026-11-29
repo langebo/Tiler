@@ -1,3 +1,5 @@
+using Tiler.Backends.X11;
+using Tiler.Engine;
 using Xunit;
 
 namespace Tiler.X11.Tests;
@@ -28,9 +30,9 @@ public sealed class X11FactAttribute : FactAttribute
         try
         {
             using var wire = TestDisplay.Open(display);
-            return wire.ReadLongs(wire.Root, wire.Atom("_NET_SUPPORTING_WM_CHECK"), Xlib.AnyPropertyType).Length > 0;
+            return wire.ReadLongs(wire.Root, wire.Atom("_NET_SUPPORTING_WM_CHECK"), X11Native.AnyPropertyType).Length > 0;
         }
-        catch (BackendException)
+        catch (NoDisplay)
         {
             // A display we cannot reach is not a reason to skip: the test body reports it as a
             // failure, and a skip here would turn a broken display into a green run.
@@ -46,7 +48,7 @@ public sealed class XvfbFactAttribute : FactAttribute
     {
         if (!XvfbServer.IsAvailable)
         {
-            Skip = "Xvfb is not installed; skipping the RANDR-disabled X11 test.";
+            Skip = "Xvfb is not installed; skipping the X11 tests that bring their own server.";
         }
     }
 }

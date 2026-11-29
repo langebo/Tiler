@@ -1,12 +1,12 @@
 using System.Runtime.InteropServices;
 
-namespace Tiler.X11;
+namespace Tiler.Backends.X11;
 
 /// <summary>
 /// libX11 entry points resolved with NativeLibrary (= dlopen) into unmanaged function
 /// pointers: no DllImport stub, so Native AOT has nothing to marshal and nothing to JIT.
 /// </summary>
-internal static unsafe class Xlib
+internal static unsafe class X11Native
 {
     public const int Success = 0;
     public const int AnyPropertyType = 0; // None == AnyPropertyType for XGetWindowProperty
@@ -66,20 +66,40 @@ internal static unsafe class Xlib
         (delegate* unmanaged<nint, nint, nuint, XSetWindowAttributes*, int>)Export("XChangeWindowAttributes");
 }
 
-/// <summary>libXrandr 1.5 entry points, same dlopen + function-pointer approach.</summary>
-internal static unsafe class Xrandr
+// Must match Xlib's XWindowAttributes on LP64: offsets are asserted by the xwininfo cross-check
+// in the tests (Width/Height/BorderWidth/OverrideRedirect read correctly).
+[StructLayout(LayoutKind.Sequential)]
+internal struct XWindowAttributes
 {
-    private static readonly nint Library = NativeLibrary.Load("libXrandr.so.2");
+    public int X, Y;
+    public int Width, Height;
+    public int BorderWidth;
+    public int Depth;
+    public nint Visual;
+    public nint Root;
+    public int Class;
+    public int BitGravity, WinGravity, BackingStore;
+    public nuint BackingPlanes, BackingPixel;
+    public int SaveUnder;
+    public nint Colormap;
+    public int MapInstalled, MapState;
+    public nint AllEventMasks, YourEventMask, DoNotPropagateMask;
+    public int OverrideRedirect;
+    public nint Screen;
+}
 
-    private static void* Export(string name) => (void*)NativeLibrary.GetExport(Library, name);
-
-    // Doubles as the "is RANDR there" probe: returns 0 when the extension is disabled.
-    public static readonly delegate* unmanaged<nint, int*, int*, int> QueryVersion =
-        (delegate* unmanaged<nint, int*, int*, int>)Export("XRRQueryVersion");
-
-    public static readonly delegate* unmanaged<nint, nint, int, int*, XRRMonitorInfo*> GetMonitors =
-        (delegate* unmanaged<nint, nint, int, int*, XRRMonitorInfo*>)Export("XRRGetMonitors");
-
-    public static readonly delegate* unmanaged<XRRMonitorInfo*, void> FreeMonitors =
-        (delegate* unmanaged<XRRMonitorInfo*, void>)Export("XRRFreeMonitors");
+// Must match Xlib's XSetWindowAttributes on LP64; only OverrideRedirect is used.
+[StructLayout(LayoutKind.Sequential)]
+internal struct XSetWindowAttributes
+{
+    public nint BackgroundPixmap;
+    public nuint BackgroundPixel;
+    public nint BorderPixmap;
+    public nuint BorderPixel;
+    public int BitGravity, WinGravity, BackingStore;
+    public nuint BackingPlanes, BackingPixel;
+    public int SaveUnder;
+    public nint EventMask, DoNotPropagateMask;
+    public int OverrideRedirect;
+    public nint Colormap, Cursor;
 }
