@@ -105,7 +105,7 @@ public class TileCalculatorTests
     public void Calculate_FullOnMonitorWith250pxInset_ThrowsMonitorTooSmall()
     {
         // 300px-tall monitor with a 250px inset leaves a 50px work area.
-        var monitor = MonitorWith(0, 3840, workY: 250, workHeight: 50);
+        var monitor = MonitorWith(0, 3840, workY: 250, workHeight: 50, height: 300);
 
         var error = Assert.Throws<MonitorTooSmall>(() => TileCalculator.Calculate(monitor, Position.Full));
 
@@ -163,8 +163,8 @@ public class TileCalculatorTests
         TileCalculator.Calculate(MonitorWith(0, workWidth), Position.RightThird),
     ];
 
-    private static Monitor MonitorWith(int workX, int workWidth, int workY = 32, int workHeight = 1568) =>
-        new(1, workX, workY, workWidth, workHeight, workX, workY, workWidth, workHeight, "MON");
+    private static Monitor MonitorWith(int workX, int workWidth, int workY = 32, int workHeight = 1568, int? height = null) =>
+        new(1, workX, workY, workWidth, height ?? workHeight, workX, workY, workWidth, workHeight, "MON");
 
     private static IEnumerable<Monitor> RandomMonitors(Random random, int count)
     {
