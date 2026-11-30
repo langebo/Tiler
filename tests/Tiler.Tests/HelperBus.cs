@@ -14,6 +14,9 @@ internal static class HelperBus
     internal const string BusName = "dev.blange.Tiler";
     internal const string ObjectPath = "/dev/blange/Tiler";
 
+    // org.freedesktop.DBus RequestName reply: 1 means this connection owns the name now.
+    internal const uint PRIMARY_OWNER = 1;
+
     // Bounded so a stand-in or a wedged launcher turns into a skip reason, not a hung suite.
     private static readonly TimeSpan BUS_TIMEOUT = TimeSpan.FromSeconds(5);
 
@@ -181,7 +184,7 @@ internal static class HelperBus
         }
     }
 
-    internal static async Task<uint> RequestNameAsync(Connection connection)
+    internal static async Task<uint> RequestNameAsync(Connection connection, string name = BusName)
     {
         var message = CreateRequestNameMessage();
         return await connection.CallMethodAsync(message, ReadUInt32, null);
@@ -191,7 +194,7 @@ internal static class HelperBus
             MessageWriter writer = connection.GetMessageWriter();
             writer.WriteMethodCallHeader("org.freedesktop.DBus", "/org/freedesktop/DBus",
                 "org.freedesktop.DBus", "RequestName", "su");
-            writer.WriteString(BusName);
+            writer.WriteString(name);
             writer.WriteUInt32(0);
             MessageBuffer buffer = writer.CreateMessage();
             writer.Dispose();
@@ -199,10 +202,11 @@ internal static class HelperBus
         }
     }
 
-    internal static Task<uint> ReleaseNameAsync(Connection connection) =>
-        CallWithNameAsync(connection, "ReleaseName", ReadUInt32);
+    internal static Task<uint> ReleaseNameAsync(Connection connection, string name = BusName) =>
+        CallWithNameAsync(connection, "ReleaseName", ReadUInt32, name);
 
-    private static async Task<T> CallWithNameAsync<T>(Connection connection, string member, MessageValueReader<T> reader)
+    private static async Task<T> CallWithNameAsync<T>(Connection connection, string member,
+        MessageValueReader<T> reader, string name)
     {
         var message = CreateMessage();
         return await connection.CallMethodAsync(message, reader, null);
@@ -212,7 +216,7 @@ internal static class HelperBus
             MessageWriter writer = connection.GetMessageWriter();
             writer.WriteMethodCallHeader("org.freedesktop.DBus", "/org/freedesktop/DBus",
                 "org.freedesktop.DBus", member, "s");
-            writer.WriteString(BusName);
+            writer.WriteString(name);
             MessageBuffer buffer = writer.CreateMessage();
             writer.Dispose();
             return buffer;

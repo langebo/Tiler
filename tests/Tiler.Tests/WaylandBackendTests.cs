@@ -6,7 +6,8 @@ using Monitor = Tiler.Engine.Monitor;
 
 namespace Tiler.Tests;
 
-public sealed class WaylandBackendTests(HelperBusFixture bus) : IClassFixture<HelperBusFixture>
+[Collection(HelperBusCollection.Name)]
+public sealed class WaylandBackendTests(HelperBusFixture bus)
 {
     private const string WINDOWS_JSON = """
         [
