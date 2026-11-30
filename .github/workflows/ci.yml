@@ -19,6 +19,12 @@ env:
   # Soft budget for the published Native AOT binary, per RID. Over-budget only emits a
   # warning; raise this number (bytes) when the growth is reviewed and accepted.
   AOT_SIZE_BUDGET_BYTES: 8388608
+  # Startup path budget from docs/features/cli.md: p95 < 150 ms on the AOT binary.
+  STARTUP_BUDGET_MS: 150
+  # Recorded from the first green run; 0 keeps the warn-only regression check inert.
+  STARTUP_BASELINE_MS: 0
+  # Raise the sample count instead of the budget if the p95 trips on a shared runner.
+  STARTUP_SAMPLES: 100
 
 jobs:
   build:
@@ -96,6 +102,47 @@ jobs:
           set -euo pipefail
           file out/tiler
           xvfb-run -a ./out/tiler --version
+      # The startup path budget from docs/features/cli.md. `tiler full` on a bare Xvfb exits 2
+      # (no focused window) after session detection and the monitor read: that is a completed
+      # startup sample. The interim probe stays until TL-206 ships `tiler doctor`.
+      - name: startup budget (p95 < 150 ms)
+        if: matrix.rid == 'linux-x64'
+        run: |
+          set -euo pipefail
+          Xvfb :90 -screen 0 1280x1024x24 -nolisten tcp -ac &
+          xvfb=$!
+          trap 'kill "$xvfb" 2>/dev/null || true' EXIT
+          for _ in $(seq 100); do
+            if [ -S /tmp/.X11-unix/X90 ]; then break; fi
+            sleep 0.1
+          done
+          export XDG_SESSION_TYPE=x11 DISPLAY=:90
+          samples=()
+          for _ in $(seq "$STARTUP_SAMPLES"); do
+            start=$(date +%s%N)
+            status=0
+            ./out/tiler full || status=$?
+            samples+=($(( ($(date +%s%N) - start) / 1000000 )))
+            if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+              echo "::error title=startup budget::tiler full exited $status on the probe display"
+              exit 1
+            fi
+          done
+          p95=$(printf '%s\n' "${samples[@]}" | sort -n | awk '{ sample[NR] = $1 } END { print sample[int((NR * 95 + 99) / 100)] }')
+          {
+            echo "### Startup budget (AOT binary, bare Xvfb)"
+            echo ""
+            echo "| samples | p95 | budget |"
+            echo "|---|---|---|"
+            echo "| $STARTUP_SAMPLES | $p95 ms | $STARTUP_BUDGET_MS ms |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$p95" -ge "$STARTUP_BUDGET_MS" ]; then
+            echo "::error title=startup budget::p95 $p95 ms is at or over the $STARTUP_BUDGET_MS ms budget."
+            exit 1
+          fi
+          if [ "$STARTUP_BASELINE_MS" -gt 0 ] && [ "$p95" -gt $(( STARTUP_BASELINE_MS * 12 / 10 )) ]; then
+            echo "::warning title=startup regression::p95 $p95 ms is over 20% above the $STARTUP_BASELINE_MS ms baseline."
+          fi
       - name: record binary size (warn-only soft budget)
         run: |
           set -euo pipefail
