@@ -41,9 +41,12 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 
 - **Startup path:** read `$XDG_SESSION_TYPE` → pick backend → (Wayland) verify helper
   bus name → get monitors + focused window → compute rect → apply → exit. Budget:
-  p95 < 150 ms on an AOT binary (keybinding feel). Measure in CI (time `tiler doctor`).
-- **Output policy:** success is silent (no stdout noise for keybinding users); all
-  diagnostics on stderr. `--verbose` prints the resolved rect — that is the only stdout.
+  p95 < 150 ms on an AOT binary (keybinding feel). Measure in CI — until TL-206 ships
+  `tiler doctor`, the interim probe is `tiler full` on a bare Xvfb (no focused window, so
+  it times the startup path up to the focus read, not a tile).
+- **Output policy:** success is silent — stdout stays empty (no noise for keybinding
+  users); all diagnostics, including the resolved rect that `--verbose` prints, go to
+  stderr.
 - **Environment dependence:** the *keybinding command string* written by the app differs
   per install channel (system: `tiler left-half`; Flatpak:
   `flatpak run dev.blange.tiler left-half`). The CLI itself is channel-agnostic; only the

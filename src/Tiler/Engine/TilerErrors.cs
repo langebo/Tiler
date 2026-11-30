@@ -10,6 +10,16 @@ public abstract class TilerException(int exitCode, string headline, string detai
     public string Detail { get; } = detail;
 }
 
+// docs/features/cli.md: exit 1 is a parser error, and the message carries the accepted names so
+// the reader does not have to run --help to find them.
+public sealed class BadUsage(string problem, IReadOnlyList<string> acceptedPositions) : TilerException(
+    1,
+    "bad usage",
+    $"{problem}; expected one of {string.Join(", ", acceptedPositions)}; run tiler --help")
+{
+    public string Problem { get; } = problem;
+}
+
 public sealed class NoBackend(string? sessionTypeValue) : TilerException(
     6,
     "no backend for this session",

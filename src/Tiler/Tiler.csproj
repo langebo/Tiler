@@ -15,12 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AdditionalFiles Include="Dbus/Windows.xml" DBusGeneratorMode="Proxy" />
     <AdditionalFiles Include="Dbus/Tiler.xml" DBusGeneratorMode="Proxy" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The parity test compares against the still-shipping Repositioner.CalculatePosition. -->
+    <!-- The unit tests drive the Wayland backend against a fake helper bus. -->
     <InternalsVisibleTo Include="Tiler.Tests" />
     <!-- The Xvfb integration tests drive the X11 wire and native layer directly, and own the
          EWMH fixture that writes the root properties a WM would write. -->

@@ -8,32 +8,6 @@ public class TileCalculatorTests
 {
     private static readonly Position[] AllPositions = Enum.GetValues<Position>();
 
-    [Theory]
-    [InlineData(Position.Full)]
-    [InlineData(Position.LeftHalf)]
-    [InlineData(Position.MiddleHalf)]
-    [InlineData(Position.RightHalf)]
-    [InlineData(Position.LeftThird)]
-    [InlineData(Position.MiddleThird)]
-    [InlineData(Position.RightThird)]
-    [InlineData(Position.LeftTwoThirds)]
-    [InlineData(Position.RightTwoThirds)]
-    [InlineData(Position.LeftQuarter)]
-    [InlineData(Position.RightQuarter)]
-    public void Calculate_MatchesLegacyCalculatePosition_AllPositions_3840x1568(Position position)
-    {
-        // The 32px menu bar and the 3840-wide visible area the old path hardcodes.
-        var monitor = MonitorWith(0, 3840, workY: 32, workHeight: 1568);
-
-        var legacy = Repositioner.CalculatePosition(position);
-        var tile = TileCalculator.Calculate(monitor, position);
-
-        Assert.Equal(legacy.X, tile.X);
-        Assert.Equal((int)legacy.Width, tile.Width);
-        Assert.Equal(32, tile.Y);
-        Assert.Equal(1568, tile.Height);
-    }
-
     [Fact]
     public void Calculate_TileAlwaysFitsWorkArea_RandomMonitors()
     {

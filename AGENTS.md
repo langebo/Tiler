@@ -29,11 +29,11 @@ from the code. Keep it short; if a rule is already in `docs/`, link instead of r
 | Path | Role |
 |---|---|
 | `src/Tiler/Program.cs` | entry point, `CommandLineParser` wiring, `DynamicDependency` on the options type, session-type routing |
-| `src/Tiler/Repositioner.cs` | the resolved-rect route over `IWindowBackend`, plus the still-shipping D-Bus call and the legacy `CalculatePosition` |
+| `src/Tiler/Repositioner.cs` | the resolved-rect route over `IWindowBackend` (both sessions) |
 | `src/Tiler/Backends/` | `IWindowBackend` + `BackendFactory` (session detection); `Backends/X11/` is the shipped X11 backend, with all marshalling in `X11/Native/` (one file per library) |
 | `src/Tiler/Engine/` | `Position`, `TileCalculator`, the `Monitor`/`FocusResult`/`TileRect` records and the typed `TilerException`s |
-| `src/Tiler/MoveOptions.cs` | CLI surface |
-| `src/Tiler/Dbus/` | Tmds.DBus proxy for the GNOME "Windows" extension; `Windows.xml` is an `AdditionalFile` for the source generator |
+| `src/Tiler/MoveOptions.cs` | CLI surface, plus `PositionParser` (kebab/case-insensitive token → `Position`) |
+| `src/Tiler/Dbus/` | Tmds.DBus proxy for the Wayland helper; `Tiler.xml` is an `AdditionalFile` for the source generator |
 | `tests/Tiler.Tests/` | unit tests, no display required |
 | `tests/Tiler.X11.Tests/` | Xvfb integration against the shipping X11 backend, plus its EWMH fixture and xrandr/xwininfo oracles |
 | `tests/Tiler.AotGui.Spike/` | throwaway spike, deliberately outside `Tiler.sln` |
