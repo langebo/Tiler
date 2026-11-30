@@ -46,9 +46,19 @@ public sealed class XvfbFactAttribute : FactAttribute
 {
     public XvfbFactAttribute()
     {
-        if (!XvfbServer.IsAvailable)
-        {
-            Skip = "Xvfb is not installed; skipping the X11 tests that bring their own server.";
-        }
+        Skip = XvfbTheoryAttribute.SkipReason;
+    }
+}
+
+/// <summary>The same skip rule for [Theory] rows that bring their own Xvfb.</summary>
+public sealed class XvfbTheoryAttribute : TheoryAttribute
+{
+    internal static string? SkipReason => XvfbServer.IsAvailable
+        ? null
+        : "Xvfb is not installed; skipping the X11 tests that bring their own server.";
+
+    public XvfbTheoryAttribute()
+    {
+        Skip = SkipReason;
     }
 }
