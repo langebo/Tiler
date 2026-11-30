@@ -21,12 +21,25 @@ internal static class Doctor
     private const string INSTALL_HELPER = "run `tiler install-helper`; after install a shell restart may be required";
     private const string ENABLE_HELPER = "run `gnome-extensions enable tiler@blange.dev`, then log out and back in";
 
-    public static Task<int> RunAsync() => RunAsync(
-        new BackendFactory(x11: () => new X11Backend(), wayland: () => new WaylandBackend()),
-        Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"),
-        Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS"),
-        DataHome(),
-        Console.Out);
+    public static Task<int> RunAsync()
+    {
+        var busAddress = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
+        return RunAsync(
+            DefaultBackends(busAddress),
+            Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"),
+            busAddress,
+            DataHome(),
+            Console.Out);
+    }
+
+    /// <summary>
+    /// The production wiring, shared with the tests so they pin doctor's own backend rather than a
+    /// stand-in. The helper's version-mismatch warning goes nowhere: the stale-version row already
+    /// says it, and cli.md keeps doctor's stderr empty.
+    /// </summary>
+    internal static BackendFactory DefaultBackends(string? busAddress) => new(
+        x11: () => new X11Backend(),
+        wayland: () => new WaylandBackend(busAddress, diagnostics: TextWriter.Null));
 
     /// <param name="shellBusName">See <see cref="ShellExtensionsProbe.ProbeAsync"/>: a wire-test seam.</param>
     internal static async Task<int> RunAsync(BackendFactory backends, string? sessionType,

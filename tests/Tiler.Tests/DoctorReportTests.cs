@@ -177,6 +177,40 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         Assert.Contains("ok   helper 1.0.0", report);
     }
 
+    /// <summary>
+    /// The stale-version state goes through doctor's own backend wiring: the helper's own warning
+    /// used to reach stderr here, where the report already prints the same fact.
+    /// </summary>
+    [DbusFact]
+    public async Task HelperStaleVersion_KeepsStderrEmpty()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        await using var helper = await StubHelper.StartAsync(bus.Address);
+        helper.Version = STALE_VERSION;
+        helper.MonitorsJson = STUB_MONITORS_JSON;
+
+        // Console.SetError is process-wide: fine while no other test class writes to stderr.
+        var stderr = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(stderr);
+        int exitCode;
+        string report;
+        try
+        {
+            (exitCode, report) = await RunAsync("wayland", bus.Address, Doctor.DefaultBackends(bus.Address));
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains($"red  helper {STALE_VERSION}, expected 1.0.0", report);
+        Assert.Contains("ok   monitor eDP-1 1920x1080 at 0,0 work 1920x1048 at 0,32", report);
+        Assert.Equal("", stderr.ToString());
+    }
+
     /// <summary>The manager is D-Bus-activated only on newer shells; a running helper decides.</summary>
     [DbusFact]
     public async Task ManagerAbsentButHelperRunning_StaysGreen()
@@ -193,18 +227,26 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     private static readonly Monitor[] ONE_MONITOR =
         [new Monitor(0, 0, 0, 1920, 1080, 0, 32, 1920, 1048, "eDP-1")];
 
+    private const string STUB_MONITORS_JSON = """
+        [{"id": 0, "x": 0, "y": 0, "width": 1920, "height": 1080, "workX": 0, "workY": 32, "workW": 1920, "workH": 1048, "name": "eDP-1"}]
+        """;
+
     private static FakeBackend BackendWith(params Monitor[] monitors) => new() { Monitors = monitors };
 
     private void InstallHelperDirectory() =>
         Directory.CreateDirectory(Path.Combine(_dataHome, "gnome-shell", "extensions", ShellExtensionsProbe.EXTENSION_ID));
 
     // One fake stands in for both protocols: these tests are about the report, not the backend.
+    private Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
+        IWindowBackend backend) => RunAsync(sessionType, busAddress,
+        new BackendFactory(x11: () => backend, wayland: () => backend));
+
     private async Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
-        FakeBackend backend)
+        BackendFactory backends)
     {
         var output = new StringWriter();
         var exitCode = await Doctor.RunAsync(
-            new BackendFactory(x11: () => backend, wayland: () => backend),
+            backends,
             sessionType,
             busAddress,
             _dataHome,
