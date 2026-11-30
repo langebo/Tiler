@@ -36,13 +36,14 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 | 4 | window not tileable or geometry rejected (override-redirect, min-size guard, `ApplyFailed` when the backend rejects the rectangle) |
 | 5 | stale/inconsistent monitor state |
 | 6 | session type unknown or unset (`XDG_SESSION_TYPE` is neither `x11` nor `wayland`) — the message names the value and the remediation; never a cross-protocol fallback |
+| 7 | `tiler doctor` found a broken subsystem (the red lines on the report name the remediation) |
 
 ## Behavior contract
 
 - **Startup path:** read `$XDG_SESSION_TYPE` → pick backend → (Wayland) verify helper
   bus name → get monitors + focused window → compute rect → apply → exit. Budget:
-  p95 < 150 ms on an AOT binary (keybinding feel). Measure in CI — until TL-206 ships
-  `tiler doctor`, the interim probe is `tiler full` on a bare Xvfb (no focused window, so
+  p95 < 150 ms on an AOT binary (keybinding feel). Measure in CI — the probe is
+  `tiler full` on a bare Xvfb (no focused window, so
   it times the startup path up to the focus read, not a tile).
 - **Output policy:** success is silent — stdout stays empty (no noise for keybinding
   users); all diagnostics, including the resolved rect that `--verbose` prints, go to
@@ -56,7 +57,13 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 
 ## `tiler doctor`
 
-Prints a human-readable health report: detected session type, backend name + version,
-helper extension status (Wayland), monitor list with work areas, GSettings schema
-installed?, keybindings registered (count + which), install channel. Non-zero exit if
-anything is broken. This is the supported troubleshooting entry point.
+Prints a human-readable health report: detected session type, backend name + health
+detail, helper extension status (Wayland), monitor list with work areas, GSettings
+schema installed?, keybindings registered (count + which), install channel. Non-zero
+exit if anything is broken. This is the supported troubleshooting entry point.
+
+The report goes to stdout, one line per subsystem with the verdict word (`ok`/`red`)
+first, so `tiler doctor > report.txt` captures it; stderr stays empty. Exit 0 when
+every row is ok, 7 when any row is red. Rows for subsystems that have not shipped yet
+(config schema, keybindings, install channel) print a fixed green "not checked — ships
+with a later release" placeholder until their checks exist.

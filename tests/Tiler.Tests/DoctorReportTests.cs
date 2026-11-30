@@ -1,0 +1,257 @@
+using Tiler.Backends;
+using Tiler.DBus;
+using Tiler.Engine;
+using Xunit;
+using Monitor = Tiler.Engine.Monitor;
+
+namespace Tiler.Tests;
+
+/// <summary>
+/// The report `tiler doctor` prints: a fixed line per subsystem with the verdict first, exit 0 when
+/// every row is ok and 7 when one is red. The Wayland helper states go through the real bus, with
+/// stubs answering for the helper and for the shell's extensions manager.
+/// </summary>
+[Collection(HelperBusCollection.Name)]
+public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
+{
+    private const string STALE_VERSION = "0.9.0";
+
+    private readonly string _dataHome = Directory.CreateTempSubdirectory("tiler-doctor-").FullName;
+
+    public void Dispose() => Directory.Delete(_dataHome, recursive: true);
+
+    [Fact]
+    public async Task AllGreenX11_ExitsZeroWithSessionBackendAndMonitorRows()
+    {
+        var (exitCode, report) = await RunAsync("x11", busAddress: null, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("ok   session x11", report);
+        Assert.Contains("ok   backend fake (fake)", report);
+        Assert.Contains("ok   monitor eDP-1 1920x1080 at 0,0 work 1920x1048 at 0,32", report);
+        Assert.DoesNotContain("red  ", report);
+    }
+
+    [Fact]
+    public async Task PlaceholderRows_PrintTheFixedTextAndCountGreen()
+    {
+        var (exitCode, report) = await RunAsync("x11", busAddress: null, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(0, exitCode);
+        foreach (var subsystem in new[] { "config schema", "keybindings", "install channel" })
+        {
+            Assert.Contains($"ok   {subsystem}: not checked — ships with a later release", report);
+        }
+    }
+
+    [Fact]
+    public async Task UnknownSessionType_RedSessionRowExitsSevenAndSkipsTheBackend()
+    {
+        var (exitCode, report) = await RunAsync(sessionType: null, busAddress: null, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(7, exitCode);
+        Assert.StartsWith("red  session unknown", report);
+        Assert.Contains("  → your desktop session did not report x11 or wayland", report);
+        Assert.DoesNotContain("backend", report);
+    }
+
+    [Fact]
+    public async Task UnreachableBackend_RedBackendRowNamesTheRemediationAndSkipsTheMonitors()
+    {
+        var backend = BackendWith(ONE_MONITOR);
+        backend.Health = new HealthStatus(false, "no $DISPLAY");
+
+        var (exitCode, report) = await RunAsync("x11", busAddress: null, backend);
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  backend fake: no $DISPLAY", report);
+        Assert.Contains("  → run tiler inside an X11 session with $DISPLAY set", report);
+        Assert.DoesNotContain("monitor ", report);
+    }
+
+    [Fact]
+    public async Task NoMonitorsReported_IsARedRow()
+    {
+        var (exitCode, report) = await RunAsync("x11", busAddress: null, BackendWith());
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  monitors: none reported", report);
+    }
+
+    [Fact]
+    public async Task EveryLineStartsWithAVerdictWordOrIsAnIndentedRemediation()
+    {
+        var backend = BackendWith();
+        backend.Health = new HealthStatus(false, "no $DISPLAY");
+
+        var (_, report) = await RunAsync("x11", busAddress: null, backend);
+
+        Assert.All(report.Split('\n', StringSplitOptions.RemoveEmptyEntries), line => Assert.True(
+            line.StartsWith("ok   ", StringComparison.Ordinal)
+            || line.StartsWith("red  ", StringComparison.Ordinal)
+            || line.StartsWith("  → ", StringComparison.Ordinal),
+            $"line has no verdict: \"{line}\""));
+    }
+
+    [Fact]
+    public async Task TwoRunsProduceIdenticalOutput()
+    {
+        var (_, first) = await RunAsync("x11", busAddress: null, BackendWith(ONE_MONITOR));
+        var (_, second) = await RunAsync("x11", busAddress: null, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public async Task WaylandWithoutABus_RedHelperRowNamesTheRemediation()
+    {
+        var (exitCode, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  helper: no session bus", report);
+        Assert.Contains("  → start tiler from your desktop session", report);
+    }
+
+    [DbusFact]
+    public async Task HelperNotInstalled_RedLineWithRemediation()
+    {
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  helper not installed", report);
+        Assert.Contains("  → run `tiler install-helper`", report);
+    }
+
+    [DbusFact]
+    public async Task HelperInstalledButDisabled_RedLineWithRemediation()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        manager.State = 2;
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  helper installed but disabled", report);
+        Assert.Contains("  → run `gnome-extensions enable tiler@blange.dev`, then log out and back in", report);
+    }
+
+    [DbusFact]
+    public async Task HelperEnabledButNotActive_RedLineWithRemediation()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  helper enabled but not active", report);
+        Assert.Contains("  → log out and back in", report);
+    }
+
+    [DbusFact]
+    public async Task HelperStaleVersion_RedLineWithRemediation()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        await using var helper = await StubHelper.StartAsync(bus.Address);
+        helper.Version = STALE_VERSION;
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains($"red  helper {STALE_VERSION}, expected 1.0.0", report);
+        Assert.Contains("  → run `tiler install-helper`", report);
+    }
+
+    [DbusFact]
+    public async Task HelperRunningAtTheCompatVersion_IsGreen()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        await using var helper = await StubHelper.StartAsync(bus.Address);
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("ok   helper 1.0.0", report);
+    }
+
+    /// <summary>
+    /// The stale-version state goes through doctor's own backend wiring: the helper's own warning
+    /// used to reach stderr here, where the report already prints the same fact.
+    /// </summary>
+    [DbusFact]
+    public async Task HelperStaleVersion_KeepsStderrEmpty()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        await using var helper = await StubHelper.StartAsync(bus.Address);
+        helper.Version = STALE_VERSION;
+        helper.MonitorsJson = STUB_MONITORS_JSON;
+
+        // Console.SetError is process-wide: fine while no other test class writes to stderr.
+        var stderr = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(stderr);
+        int exitCode;
+        string report;
+        try
+        {
+            (exitCode, report) = await RunAsync("wayland", bus.Address, Doctor.DefaultBackends(bus.Address));
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains($"red  helper {STALE_VERSION}, expected 1.0.0", report);
+        Assert.Contains("ok   monitor eDP-1 1920x1080 at 0,0 work 1920x1048 at 0,32", report);
+        Assert.Equal("", stderr.ToString());
+    }
+
+    /// <summary>The manager is D-Bus-activated only on newer shells; a running helper decides.</summary>
+    [DbusFact]
+    public async Task ManagerAbsentButHelperRunning_StaysGreen()
+    {
+        InstallHelperDirectory();
+        await using var helper = await StubHelper.StartAsync(bus.Address);
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("ok   helper 1.0.0", report);
+    }
+
+    private static readonly Monitor[] ONE_MONITOR =
+        [new Monitor(0, 0, 0, 1920, 1080, 0, 32, 1920, 1048, "eDP-1")];
+
+    private const string STUB_MONITORS_JSON = """
+        [{"id": 0, "x": 0, "y": 0, "width": 1920, "height": 1080, "workX": 0, "workY": 32, "workW": 1920, "workH": 1048, "name": "eDP-1"}]
+        """;
+
+    private static FakeBackend BackendWith(params Monitor[] monitors) => new() { Monitors = monitors };
+
+    private void InstallHelperDirectory() =>
+        Directory.CreateDirectory(Path.Combine(_dataHome, "gnome-shell", "extensions", ShellExtensionsProbe.EXTENSION_ID));
+
+    // One fake stands in for both protocols: these tests are about the report, not the backend.
+    private Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
+        IWindowBackend backend) => RunAsync(sessionType, busAddress,
+        new BackendFactory(x11: () => backend, wayland: () => backend));
+
+    private async Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
+        BackendFactory backends)
+    {
+        var output = new StringWriter();
+        var exitCode = await Doctor.RunAsync(
+            backends,
+            sessionType,
+            busAddress,
+            _dataHome,
+            output,
+            StubExtensionsManager.BUS_NAME);
+        return (exitCode, output.ToString());
+    }
+}

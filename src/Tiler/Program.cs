@@ -12,6 +12,14 @@ internal class Program
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(MoveOptions))]
     private static async Task Main(string[] args)
     {
+        // The only subcommand so far: `doctor` is intercepted before the parser, so the position
+        // grammar (and `tiler doctor extra` → exit 1) stays exactly as it is.
+        if (args is ["doctor"])
+        {
+            Environment.ExitCode = await Doctor.RunAsync().ConfigureAwait(false);
+            return;
+        }
+
         // HelpWriter off: the library's default prints the whole help text on any parse error,
         // and cli.md allows exactly one `tiler:` line. --help/--version are rendered below.
         var parser = new Parser(settings => settings.HelpWriter = null);

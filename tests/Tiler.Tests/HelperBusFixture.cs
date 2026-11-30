@@ -33,3 +33,14 @@ public sealed class HelperBusFixture : IDisposable
         }
     }
 }
+
+/// <summary>
+/// One fixture for every class that talks to the bus: a per-class fixture would let two classes
+/// hold the same helper name at once, and whichever finished first would kill the private daemon
+/// out from under the other.
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class HelperBusCollection : ICollectionFixture<HelperBusFixture>
+{
+    public const string Name = "helper bus";
+}
