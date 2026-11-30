@@ -19,8 +19,8 @@ internal sealed class WaylandBackend : IWindowBackend
     internal const string HELPER_COMPAT_VERSION = "1.0.0";
     internal const string REMEDIATION = "run `tiler install-helper`; after install a shell restart may be required";
 
-    private const string BUS_NAME = "dev.blange.Tiler";
-    private const string OBJECT_PATH = "/dev/blange/Tiler";
+    internal const string BUS_NAME = "dev.blange.Tiler";
+    internal const string OBJECT_PATH = "/dev/blange/Tiler";
 
     private readonly string? _address;
     private readonly TextWriter _diagnostics;

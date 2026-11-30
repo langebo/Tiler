@@ -1,0 +1,112 @@
+using Tiler.Backends;
+using Tiler.Backends.Wayland;
+using Tiler.Backends.X11;
+using Tiler.DBus;
+using Monitor = Tiler.Engine.Monitor;
+
+namespace Tiler;
+
+/// <summary>One line of the status page; `Remediation` renders indented under a red row.</summary>
+internal sealed record DoctorRow(bool Ok, string Text, string? Remediation = null);
+
+/// <summary>
+/// `tiler doctor` from docs/features/cli.md: one verdict-first line per subsystem, fixed strings
+/// only (no timestamps, no ANSI) so two runs on the same machine diff clean, and exit 7 when any
+/// row is red. Backend health and the monitor list come from the seams a tile uses, so the report
+/// cannot disagree with what a keybinding would do.
+/// </summary>
+internal static class Doctor
+{
+    private const string NOT_YET = "not checked — ships with a later release";
+    private const string INSTALL_HELPER = "run `tiler install-helper`; after install a shell restart may be required";
+    private const string ENABLE_HELPER = "run `gnome-extensions enable tiler@blange.dev`, then log out and back in";
+
+    public static Task<int> RunAsync() => RunAsync(
+        new BackendFactory(x11: () => new X11Backend(), wayland: () => new WaylandBackend()),
+        Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"),
+        Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS"),
+        DataHome(),
+        Console.Out);
+
+    /// <param name="shellBusName">See <see cref="ShellExtensionsProbe.ProbeAsync"/>: a wire-test seam.</param>
+    internal static async Task<int> RunAsync(BackendFactory backends, string? sessionType,
+        string? busAddress, string dataHome, TextWriter output, string shellBusName = ShellExtensionsProbe.SHELL_BUS_NAME)
+    {
+        var rows = new List<DoctorRow>();
+        var kind = SessionDetector.Resolve(sessionType);
+        rows.Add(kind switch
+        {
+            BackendKind.X11 => new DoctorRow(true, "session x11"),
+            BackendKind.Wayland => new DoctorRow(true, "session wayland"),
+            // Not exit 6: an unknown session is one red row here, not the end of the report.
+            _ => new DoctorRow(false, "session unknown",
+                "your desktop session did not report x11 or wayland; set XDG_SESSION_TYPE to x11 or wayland"),
+        });
+
+        if (kind is { } session)
+        {
+            var backend = backends.Create(sessionType);
+            var health = await backend.CheckAsync().ConfigureAwait(false);
+            rows.Add(health.Ok
+                ? new DoctorRow(true, $"backend {backend.Name} ({health.Detail})")
+                : new DoctorRow(false, $"backend {backend.Name}: {health.Detail}",
+                    session == BackendKind.X11
+                        ? "run tiler inside an X11 session with $DISPLAY set"
+                        : WaylandBackend.REMEDIATION));
+
+            if (health.Ok)
+            {
+                var monitors = await backend.GetMonitorsAsync().ConfigureAwait(false);
+                rows.AddRange(monitors.Count == 0
+                    ? [new DoctorRow(false, "monitors: none reported")]
+                    : monitors.Select(monitor => new DoctorRow(true, MonitorText(monitor))));
+            }
+
+            if (session == BackendKind.Wayland)
+            {
+                rows.Add(HelperRow(await ShellExtensionsProbe.ProbeAsync(busAddress, dataHome, shellBusName)
+                    .ConfigureAwait(false)));
+            }
+        }
+
+        rows.Add(new DoctorRow(true, $"config schema: {NOT_YET}"));
+        rows.Add(new DoctorRow(true, $"keybindings: {NOT_YET}"));
+        rows.Add(new DoctorRow(true, $"install channel: {NOT_YET}"));
+
+        foreach (var row in rows)
+        {
+            output.WriteLine($"{(row.Ok ? "ok" : "red"),-5}{row.Text}");
+            if (!row.Ok && row.Remediation is { } remediation)
+            {
+                output.WriteLine($"  → {remediation}");
+            }
+        }
+
+        // 7 is cli.md's "doctor found broken state"; TilerErrors inlines its exit codes the same way.
+        return rows.All(row => row.Ok) ? 0 : 7;
+    }
+
+    private static DoctorRow HelperRow(HelperReport report) => report.State switch
+    {
+        HelperState.NoSessionBus => new(false, "helper: no session bus",
+            "start tiler from your desktop session; $DBUS_SESSION_BUS_ADDRESS is unset"),
+        HelperState.NotInstalled => new(false, "helper not installed", INSTALL_HELPER),
+        HelperState.Disabled => new(false, "helper installed but disabled", ENABLE_HELPER),
+        HelperState.NotActive => new(false, "helper enabled but not active",
+            "log out and back in so the shell loads the extension"),
+        HelperState.Running when report.Version == WaylandBackend.HELPER_COMPAT_VERSION =>
+            new(true, $"helper {report.Version}"),
+        HelperState.Running => new(false,
+            $"helper {report.Version}, expected {WaylandBackend.HELPER_COMPAT_VERSION}", INSTALL_HELPER),
+        _ => new(false, "helper installed; extension state unknown", INSTALL_HELPER),
+    };
+
+    private static string MonitorText(Monitor monitor) =>
+        $"monitor {monitor.Name} {monitor.Width}x{monitor.Height} at {monitor.X},{monitor.Y} " +
+        $"work {monitor.WorkWidth}x{monitor.WorkHeight} at {monitor.WorkX},{monitor.WorkY}";
+
+    private static string DataHome() =>
+        Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } dataHome
+            ? dataHome
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
+}
