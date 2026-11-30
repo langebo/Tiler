@@ -215,37 +215,4 @@ public sealed class CliExitCodeTests
         var monitors = await backend.GetMonitorsAsync();
         return TileCalculator.Calculate(monitors.Single(monitor => monitor.Id == focused.MonitorId), position);
     }
-
-    private sealed class CliDisplay : IDisposable
-    {
-        private readonly XvfbServer _server;
-
-        public CliDisplay(int width = 1280, int height = 1024, bool randrDisabled = false)
-        {
-            _server = XvfbServer.Start(width, height, randrDisabled ? ["-extension", "RANDR"] : []);
-            Wire = TestDisplay.Open(_server.Display);
-            Windows = new X11Windows(Wire);
-        }
-
-        public string Name => _server.Display;
-
-        public X11Wire Wire { get; }
-
-        public X11Windows Windows { get; }
-
-        /// <summary>A plain CSD window, focused the way a WM writes `_NET_ACTIVE_WINDOW`.</summary>
-        public nint CreateFocusedWindow(int x = 40, int y = 30, uint width = 400, uint height = 300)
-        {
-            var window = Windows.CreatePlain(x, y, width, height);
-            Windows.SetActiveWindow(window);
-            return window;
-        }
-
-        public void Dispose()
-        {
-            Windows.Dispose();
-            Wire.Dispose();
-            _server.Dispose();
-        }
-    }
 }
