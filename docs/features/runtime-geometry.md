@@ -47,11 +47,15 @@ WorkHeight, Name }` (see architecture/backends.md). All coordinates are screen-a
 
 ## Verification acceptance (v1)
 
-- Dual-monitor rects: the screen-absolute math is covered per monitor
-  (`X11MonitorWorkAreaTests`, two monitors fed through the shipped loop). The dual-screen Xvfb
-  read-back that used to be promised here is waived for TL-203 — a bare Xvfb cannot be given a
-  second RandR monitor (`docs/architecture/backends.md`), so no integration test against two
-  real X11 monitors exists yet; it stays open until one does.
+- Dual-monitor rects: covered end to end by `X11MultiMonitorTests` — the shipping CLI on one
+  4480×1440 RANDR-disabled Xvfb whose monitor list and work area are seeded as
+  `_NET_LIST_OF_MONITORS` / `_NET_WORKAREA`, i.e. through the shipped EWMH fallback: a window
+  focused on either monitor tiles on its own monitor in screen-absolute coordinates, `Full`
+  excludes the top bar on the offset monitor, the center rule beats the top-left corner on the
+  boundary, the corner rule covers a center in a multihead gap, and both stale-state shapes
+  exit 5. The dual-*RandR* read-back stays open until a server accepts `RRSetMonitor`
+  (`docs/architecture/backends.md`); the per-monitor clipping math is additionally pinned by
+  `X11MonitorWorkAreaTests`.
 - Wayland dual-monitor (manual matrix): top bar excluded from `Full`, per-monitor
   work areas respected.
 - Disconnecting the focused monitor and re-issuing the command works without restart

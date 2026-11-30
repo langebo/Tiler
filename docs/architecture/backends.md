@@ -82,6 +82,11 @@ position on both, by `X11MonitorWorkAreaTests`; the single-monitor RANDR path is
 `RRSetMonitor` (needs a real X11 session or an Xdummy/Xephyr-style server, out of TL-203's
 scope).
 
+What stands in the meantime is the EWMH fallback above, held to account end to end by
+`X11MultiMonitorTests` (TL-207): the shipping CLI on a RANDR-disabled Xvfb with two seeded
+monitors, asserting screen-absolute tiled rects for both monitors, the top-bar exclusion, the
+center/corner monitor rules and the stale-state exits.
+
 Details that deviated from the text above: `XGetWindowReparentData` does not exist (real calls
 now listed above); RANDR has no work-area field, so work areas come from `_NET_WORKAREA`;
 `_NET_LIST_OF_MONITORS` has no authoritative layout — read as flat CARDINAL x/y/width/height
