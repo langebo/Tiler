@@ -70,7 +70,33 @@ public sealed class MatrixScriptTests : IDisposable
         Assert.DoesNotContain("\"name\":\"bar-exclusion\"", run.Result);
     }
 
-    private async Task<(int ExitCode, string Output, string Result)> RunAsync(string? failPosition)
+    [BashFact]
+    public async Task InstallRefusedByTheShell_RecordsTheInstallStepWithTilersCause()
+    {
+        // `install-helper --yes` also exits 3 when `org.gnome.shell` is not writable: a relogin
+        // never fixes that, so the run must fail with tiler's own words instead of the relogin hint.
+        var run = await RunAsync(failPosition: null, helperInstalled: false, installError: "settings");
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("\"failedStep\": \"install\"", run.Result);
+        Assert.Contains("settings are not writable here", run.Output);
+        Assert.DoesNotContain("log out and back in, then run this script again", run.Output);
+    }
+
+    [BashFact]
+    public async Task InstallNeedingRelogin_ExitsThreeAndWritesNoResultFile()
+    {
+        // The resumable state: nothing was verified, so nothing may look like a verdict.
+        var run = await RunAsync(failPosition: null, helperInstalled: false, installError: "relogin");
+
+        Assert.Equal(3, run.ExitCode);
+        Assert.Contains("log out and back in, then run this script again", run.Output);
+        Assert.Contains("shell restart required", run.Output);
+        Assert.Equal("", run.Result);
+    }
+
+    private async Task<(int ExitCode, string Output, string Result)> RunAsync(string? failPosition,
+        bool helperInstalled = true, string? installError = null)
     {
         // The script writes its results next to itself, so a copy under the temp root keeps the
         // worktree clean; the copy is the repo file, a content item of this project.
@@ -80,7 +106,11 @@ public sealed class MatrixScriptTests : IDisposable
 
         // The copy carries git's executable bit; the stubs are on PATH, not invoked through bash.
         var state = Directory.CreateDirectory(Path.Combine(_root, "state")).FullName;
-        File.WriteAllText(Path.Combine(state, "enabled"), "");
+        if (helperInstalled)
+        {
+            File.WriteAllText(Path.Combine(state, "enabled"), "");
+        }
+
         File.WriteAllText(Path.Combine(state, "rect"), "0 32 1920 1048\n");
 
         var startInfo = new ProcessStartInfo("bash")
@@ -100,6 +130,11 @@ public sealed class MatrixScriptTests : IDisposable
             startInfo.Environment["STUB_FAIL_POSITION"] = failPosition;
         }
 
+        if (installError is not null)
+        {
+            startInfo.Environment["STUB_INSTALL_ERROR"] = installError;
+        }
+
         using var process = Process.Start(startInfo)!;
         // Both streams are read together: a full stderr pipe would stall the script.
         var stdout = process.StandardOutput.ReadToEndAsync();
@@ -107,7 +142,9 @@ public sealed class MatrixScriptTests : IDisposable
         await process.WaitForExitAsync();
         var output = await stdout + await stderr;
 
-        var results = Directory.GetFiles(Path.Combine(packaging, "matrix-results"), "*.json");
-        return (process.ExitCode, output, File.ReadAllText(Assert.Single(results)));
+        var results = Directory.Exists(Path.Combine(packaging, "matrix-results"))
+            ? Directory.GetFiles(Path.Combine(packaging, "matrix-results"), "*.json")
+            : [];
+        return (process.ExitCode, output, results.Length == 0 ? "" : File.ReadAllText(Assert.Single(results)));
     }
 }

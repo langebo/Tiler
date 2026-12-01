@@ -225,9 +225,14 @@ else
 	case $tiler_status in
 	0) record install ok "installed and running" ;;
 	3)
-		printf 'gnome-matrix: helper installed; the shell only scans it at start.\n' >&2
-		printf '  log out and back in, then run this script again to finish the cell.\n' >&2
-		exit 3
+		# Exit 3 covers two states: the shell has not scanned the new extension yet (a relogin fixes
+		# it), and `org.gnome.shell` not writable (a relogin never will). Only the first is resumable.
+		printf 'gnome-matrix: %s\n' "$tiler_out" >&2
+		if grep -q 'shell restart required' <<<"$tiler_out"; then
+			printf '  log out and back in, then run this script again to finish the cell.\n' >&2
+			exit 3
+		fi
+		fail install "tiler install-helper --yes exited 3: $tiler_out"
 		;;
 	*) fail install "tiler install-helper --yes exited $tiler_status: $tiler_out" ;;
 	esac

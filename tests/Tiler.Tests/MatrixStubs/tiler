@@ -20,6 +20,16 @@ doctor)
 install-helper)
 	case "${2:-}" in
 	--yes)
+		case "${STUB_INSTALL_ERROR:-}" in
+		settings)
+			printf "tiler: the extension files are in place but the shell will not load them: 'org.gnome.shell' settings are not writable here\n" >&2
+			exit 3
+			;;
+		relogin)
+			printf 'tiler: helper installed, shell restart required: log out and back in so the shell loads the new extension, then run `tiler install-helper` again\n' >&2
+			exit 3
+			;;
+		esac
 		touch "$state/enabled"
 		printf 'helper installed and running: tiling works in this session\n'
 		;;
