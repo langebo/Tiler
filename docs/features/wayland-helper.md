@@ -20,6 +20,10 @@ is no longer required; a fresh GNOME install needs nothing but `tiler`).
 | `MoveResize` | `(u i i u u)` | id, x, y, w, h — mutter `move_resize_frame(user_op, root_x_nw, root_y_nw, w, h)` on the window, work-area absolute. It takes root-NW **frame** coordinates, so the extension converts the client-area rectangle with `get_frame_rect`/`get_client_content_rect` first |
 | `Version` | → `s` | extension/app compat version (semver) |
 
+`MoveResize` with an id that no longer maps to a live window (closed between `List` and
+the move) replies with the D-Bus error `dev.blange.Tiler.Error.UnknownWindow` (message
+names the stale id); the C# side maps it to `ApplyFailed`. It never crashes the handler.
+
 JSON over D-Bus (as today's Window-Calls integration does) is deliberate: it keeps the
 generated proxy trivial and lets the shape evolve without ABI churn; payloads are small
 (one desktop).
