@@ -1,0 +1,4 @@
+# Result files from packaging/gnome-matrix.sh land here, and they are evidence a row in
+# ../gnome-matrix.md cites: a run that produces a table row gets its JSON committed next to it.
+# A throwaway run on a machine that is not producing a row should be deleted, not committed.
+# This file only keeps the directory in git before the first run.
