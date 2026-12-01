@@ -135,7 +135,7 @@ internal static class Doctor
         $"monitor {monitor.Name} {monitor.Width}x{monitor.Height} at {monitor.X},{monitor.Y} " +
         $"work {monitor.WorkWidth}x{monitor.WorkHeight} at {monitor.WorkX},{monitor.WorkY}";
 
-    private static string DataHome() =>
+    internal static string DataHome() =>
         Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } dataHome
             ? dataHome
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");

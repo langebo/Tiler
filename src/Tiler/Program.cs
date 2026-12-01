@@ -11,11 +11,17 @@ internal class Program
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(MoveOptions))]
     private static async Task Main(string[] args)
     {
-        // The only subcommand so far: `doctor` is intercepted before the parser, so the position
-        // grammar (and `tiler doctor extra` → exit 1) stays exactly as it is.
+        // Subcommands are intercepted before the parser, so the position grammar (and `tiler doctor
+        // extra` → exit 1) stays exactly as it is. `install-helper` parses its own two flags.
         if (args is ["doctor"])
         {
             Environment.ExitCode = await Doctor.RunAsync().ConfigureAwait(false);
+            return;
+        }
+
+        if (args is ["install-helper", ..])
+        {
+            Environment.ExitCode = await HelperInstall.RunAsync(args[1..]).ConfigureAwait(false);
             return;
         }
 
