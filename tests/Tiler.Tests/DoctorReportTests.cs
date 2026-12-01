@@ -1,6 +1,8 @@
 using Tiler.Backends;
+using Tiler.Config;
 using Tiler.DBus;
 using Tiler.Engine;
+using Tiler.Tests.Config;
 using Xunit;
 using Monitor = Tiler.Engine.Monitor;
 
@@ -43,10 +45,51 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         // (one red helper row) is enough to pin their fixed text.
         var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR));
 
-        foreach (var subsystem in new[] { "config schema", "keybindings", "install channel" })
+        foreach (var subsystem in new[] { "keybindings", "install channel" })
         {
             Assert.Contains($"ok   {subsystem}: not checked — ships with a later release", report);
         }
+    }
+
+    [Fact]
+    public async Task ConfigSchemaPresent_GreenRowFollowedByTheEffectiveValues()
+    {
+        var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
+            Config(new FakeGSettings()));
+
+        Assert.Contains("ok   config schema dev.blange.tiler", report);
+        Assert.Contains("ok   config enabled-positions " + string.Join(", ", ConfigDefaults.EnabledPositions), report);
+        Assert.Contains("ok   config keybinding-full <Super>Return", report);
+        Assert.Contains("ok   config keybinding-middle-half (unbound)", report);
+    }
+
+    /// <summary>
+    /// The missing-schema degradation a broken install sees: a red row with the remediation instead
+    /// of the stderr warning doctor suppresses, and the built-in defaults behind it.
+    /// </summary>
+    [Fact]
+    public async Task ConfigSchemaMissing_RedRowExitsSevenAndPrintsTheDefaults()
+    {
+        var store = new FakeGSettings { SchemaInstalled = false };
+
+        var (exitCode, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
+            Config(store, out _));
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  config schema not installed", report);
+        Assert.Contains("  → install the GSettings schema: copy dev.blange.tiler.gschema.xml", report);
+        Assert.Contains("ok   config keybinding-full <Super>Return", report);
+        Assert.Contains("ok   config enabled-positions " + string.Join(", ", ConfigDefaults.EnabledPositions), report);
+    }
+
+    [Fact]
+    public async Task ConfigSchemaMissing_WarningStaysOffTheReportAndInTheCallersWriter()
+    {
+        var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
+            Config(new FakeGSettings { SchemaInstalled = false }, out var warning));
+
+        Assert.Equal(GSettingsConfig.MISSING_SCHEMA_WARNING + Environment.NewLine, warning.ToString());
+        Assert.DoesNotContain(GSettingsConfig.MISSING_SCHEMA_WARNING, report);
     }
 
     [Fact]
@@ -246,8 +289,15 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         IWindowBackend backend) => RunAsync(sessionType, busAddress,
         new BackendFactory(wayland: () => backend));
 
+    private Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
+        IWindowBackend backend, GSettingsConfig config) => RunAsync(sessionType, busAddress,
+        new BackendFactory(wayland: () => backend), config);
+
     private async Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
-        BackendFactory backends)
+        BackendFactory backends) => await RunAsync(sessionType, busAddress, backends, Config(new FakeGSettings()));
+
+    private async Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
+        BackendFactory backends, GSettingsConfig config)
     {
         var output = new StringWriter();
         var exitCode = await Doctor.RunAsync(
@@ -256,7 +306,16 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
             busAddress,
             _dataHome,
             output,
+            config,
             StubExtensionsManager.BUS_NAME);
         return (exitCode, output.ToString());
+    }
+
+    private static GSettingsConfig Config(FakeGSettings store) => Config(store, out _);
+
+    private static GSettingsConfig Config(FakeGSettings store, out StringWriter warning)
+    {
+        warning = new StringWriter();
+        return new GSettingsConfig(store, warning);
     }
 }
