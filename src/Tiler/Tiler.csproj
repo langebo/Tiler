@@ -25,6 +25,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The extension ships inside the single binary (docs/features/wayland-helper.md step 4).
+         The logical names are pinned because HelperInstall reads them by name. -->
+    <EmbeddedResource Include="..\Tiler.Helper\extension.js" LogicalName="Tiler.Helper.extension.js" />
+    <EmbeddedResource Include="..\Tiler.Helper\metadata.json" LogicalName="Tiler.Helper.metadata.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The unit tests drive the Wayland backend against a fake helper bus. -->
     <InternalsVisibleTo Include="Tiler.Tests" />
   </ItemGroup>

@@ -61,6 +61,13 @@ public sealed class GSettingsConfig : IConfig
     public void SetHelperConsentGiven(bool v) =>
         Write(() => _settings.SetBoolean(ConfigDefaults.HelperConsentKey, v));
 
+    /// <summary>
+    /// The install stamp (settings-config.md `helper-uuid`). Not on <see cref="IConfig"/>: that
+    /// surface is spec-verbatim, and only `install-helper` writes this key.
+    /// </summary>
+    internal void SetHelperUuid(string uuid) =>
+        Write(() => _settings.SetString(ConfigDefaults.HelperUuidKey, uuid));
+
     // Unknown tokens are ignored so an older binary survives a newer schema and vice versa.
     private static HashSet<Position> ParsePositions(string[] tokens)
     {

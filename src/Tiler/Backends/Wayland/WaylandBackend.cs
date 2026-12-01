@@ -162,7 +162,8 @@ internal sealed class WaylandBackend : IWindowBackend
         }
     }
 
-    private static async Task<string?> NameOwnerAsync(Connection connection)
+    /// <summary>Shared with install-helper's verify poll; both ask the daemon for the same answer.</summary>
+    internal static async Task<string?> NameOwnerAsync(Connection connection)
     {
         var message = CreateMessage();
         try

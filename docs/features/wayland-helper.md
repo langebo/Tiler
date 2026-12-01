@@ -59,9 +59,9 @@ budget for it, don't hide it.
    deprecated.
 6. **Verify:** wait for bus name `dev.blange.Tiler` (≤ 10 s); success → done; timeout →
    remediation message (the reload instruction from step 5) and exit 3.
-7. **Uninstall:** mirror of 4–5 (remove dir, remove from `enabled-extensions`,
-   DisableExtension), keep consent record so a future reinstall doesn't re-prompt.
-   `doctor` reports full state at all times.
+7. **Uninstall** (`tiler install-helper --remove`): mirror of 4–5 (remove dir, remove from
+   `enabled-extensions`, DisableExtension), keep consent record so a future reinstall doesn't
+   re-prompt. `doctor` reports full state at all times.
 
 Flatpak note: the flatpak **app** performs this install into the *host* user profile
 via `--filesystem=home`-scoped paths? No — a sandboxed flatpak cannot write the host's

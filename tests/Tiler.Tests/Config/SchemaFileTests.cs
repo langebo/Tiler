@@ -29,7 +29,7 @@ public sealed class SchemaFileTests
             ConfigDefaults.EnabledPositionsKey,
             .. ConfigDefaults.Positions.Select(ConfigDefaults.KeyName),
             ConfigDefaults.HelperConsentKey,
-            "helper-uuid",
+            ConfigDefaults.HelperUuidKey,
             "log-level",
         ];
 
@@ -42,7 +42,7 @@ public sealed class SchemaFileTests
         Assert.Equal("as", TypeOf(ConfigDefaults.EnabledPositionsKey));
         Assert.All(ConfigDefaults.Positions, position => Assert.Equal("s", TypeOf(ConfigDefaults.KeyName(position))));
         Assert.Equal("b", TypeOf(ConfigDefaults.HelperConsentKey));
-        Assert.Equal("s", TypeOf("helper-uuid"));
+        Assert.Equal("s", TypeOf(ConfigDefaults.HelperUuidKey));
         Assert.Equal("s", TypeOf("log-level"));
     }
 
@@ -53,7 +53,7 @@ public sealed class SchemaFileTests
         Assert.All(ConfigDefaults.Positions, position =>
             Assert.Equal(ConfigDefaults.Keybindings[position], Unquote(Default(ConfigDefaults.KeyName(position)))));
         Assert.Equal("false", Default(ConfigDefaults.HelperConsentKey));
-        Assert.Equal("tiler@blange.dev", Unquote(Default("helper-uuid")));
+        Assert.Equal(ConfigDefaults.HelperUuid, Unquote(Default(ConfigDefaults.HelperUuidKey)));
         Assert.Equal("warn", Unquote(Default("log-level")));
     }
 

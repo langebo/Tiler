@@ -86,6 +86,57 @@ internal static class ShellExtensionsProbe
     private static string ExtensionDirectory(string dataHome) =>
         Path.Combine(dataHome, "gnome-shell", "extensions", EXTENSION_ID);
 
+    /// <summary>
+    /// `EnableExtension`/`DisableExtension` on the shell's manager, best-effort (wayland-helper.md
+    /// step 5): a freshly copied extension is only scanned at shell start, so an install's call is
+    /// a no-op and the `enabled-extensions` entry plus the verify poll decide.
+    /// </summary>
+    public static async Task SetExtensionEnabledAsync(string? busAddress, bool enabled,
+        string shellBusName = SHELL_BUS_NAME)
+    {
+        if (busAddress is not { Length: > 0 })
+        {
+            return;
+        }
+
+        var connection = new Connection(busAddress);
+        try
+        {
+            await connection.ConnectAsync().ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is ConnectException or DisconnectedException)
+        {
+            connection.Dispose();
+            return;
+        }
+
+        using (connection)
+        {
+            try
+            {
+                await connection.CallMethodAsync(CreateMessage(), ReadNothing, null).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is DBusException or DisconnectedException)
+            {
+                // No manager (an older shell answers nothing) or a refusal: it stays best-effort.
+            }
+        }
+
+        MessageBuffer CreateMessage()
+        {
+            MessageWriter writer = connection.GetMessageWriter();
+            writer.WriteMethodCallHeader(shellBusName, SHELL_OBJECT_PATH, EXTENSIONS_INTERFACE,
+                enabled ? "EnableExtension" : "DisableExtension", "s");
+            writer.WriteString(EXTENSION_ID);
+            MessageBuffer buffer = writer.CreateMessage();
+            writer.Dispose();
+            return buffer;
+        }
+    }
+
+    // Both methods reply with an empty body; the protocol still asks for a reader.
+    private static readonly MessageValueReader<int> ReadNothing = static (Message message, object? _) => 0;
+
     private static async Task<string?> HelperVersionAsync(Connection connection)
     {
         try
