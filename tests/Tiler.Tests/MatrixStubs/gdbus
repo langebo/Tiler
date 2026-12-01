@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Stand-in for `gdbus call` in MatrixScriptTests: the helper's JSON for the window recorded by the
+# stub `tiler`, and a D-Bus failure once the extension is disabled.
+set -uo pipefail
+
+state=$STUB_STATE
+method=${*: -1}
+method=${method##*.}
+
+if [ ! -e "$state/enabled" ]; then
+	printf 'Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: dev.blange.Tiler was not provided by any .service files\n' >&2
+	exit 1
+fi
+
+# gdbus prints a single string out-argument as a GVariant tuple: ('<json>',).
+case "$method" in
+Version)
+	printf "('1.0.0',)\n"
+	;;
+List)
+	read -r x y w h <"$state/rect"
+	printf "('[{\"id\":42,\"title\":\"matrix\",\"focused\":true,\"monitor\":0,\"x\":%s,\"y\":%s,\"width\":%s,\"height\":%s}]',)\n" \
+		"$x" "$y" "$w" "$h"
+	;;
+GetMonitors)
+	printf "('[{\"id\":0,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"workX\":0,\"workY\":32,\"workW\":1920,\"workH\":1048,\"name\":\"eDP-1\"}]',)\n"
+	;;
+*)
+	printf 'stub gdbus: unsupported method \"%s\"\n' "$method" >&2
+	exit 1
+	;;
+esac

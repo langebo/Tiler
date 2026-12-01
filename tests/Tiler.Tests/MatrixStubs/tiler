@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Stand-in for the `tiler` binary in MatrixScriptTests: answers the subcommands the matrix script
+# drives, keeps the extension state in $STUB_STATE, and records the rect it "applied" there.
+set -uo pipefail
+
+state=$STUB_STATE
+# The cell numbers for a 1920x1080 monitor with a 32px top bar: work area 1920x1048 at 0,32.
+case "${1:-}" in
+--version)
+	printf 'tiler 0.0.0-stub\n'
+	;;
+doctor)
+	if [ ! -e "$state/enabled" ]; then
+		printf 'red  helper installed but disabled\n'
+		printf '  → run `gnome-extensions enable tiler@blange.dev`, then log out and back in\n'
+		exit 7
+	fi
+	printf 'ok   session wayland\nok   backend wayland (helper 1.0.0)\n'
+	;;
+install-helper)
+	case "${2:-}" in
+	--yes)
+		touch "$state/enabled"
+		printf 'helper installed and running: tiling works in this session\n'
+		;;
+	--remove)
+		rm -f "$state/enabled"
+		printf 'helper removed; your consent is kept, so a later install will not ask again\n'
+		;;
+	esac
+	;;
+full | left-half | middle-half | right-half | left-third | middle-third | right-third | \
+	left-two-thirds | right-two-thirds | left-quarter | right-quarter)
+	if [ ! -e "$state/enabled" ]; then
+		printf 'tiler: tiler helper not active: D-Bus name dev.blange.Tiler is not owned; run `tiler install-helper`; after install a shell restart may be required\n' >&2
+		exit 3
+	fi
+	case "$1" in
+	full) rect='0 32 1920 1048' ;;
+	left-half) rect='0 32 960 1048' ;;
+	middle-half) rect='480 32 960 1048' ;;
+	right-half) rect='960 32 960 1048' ;;
+	left-third) rect='0 32 640 1048' ;;
+	middle-third) rect='640 32 640 1048' ;;
+	right-third) rect='1280 32 640 1048' ;;
+	left-two-thirds) rect='0 32 1280 1048' ;;
+	right-two-thirds) rect='640 32 1280 1048' ;;
+	left-quarter) rect='0 32 480 1048' ;;
+	right-quarter) rect='1440 32 480 1048' ;;
+	esac
+	# The wrong-geometry case: the move is "accepted" but lands 40px off.
+	if [ "${STUB_FAIL_POSITION:-}" = "$1" ]; then
+		read -r x y w h <<<"$rect"
+		rect="$((x + 40)) $y $w $h"
+	fi
+	printf '%s\n' "$rect" >"$state/rect"
+	;;
+*)
+	printf 'stub tiler: unsupported argument \"%s\"\n' "${1:-}" >&2
+	exit 1
+	;;
+esac

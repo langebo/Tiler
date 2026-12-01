@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Stand-in for `gnome-extensions` in MatrixScriptTests: disable/enable is the extension state.
+set -uo pipefail
+
+case "${1:-}" in
+disable) rm -f "$STUB_STATE/enabled" ;;
+enable) touch "$STUB_STATE/enabled" ;;
+*)
+	printf 'stub gnome-extensions: unsupported argument \"%s\"\n' "${1:-}" >&2
+	exit 1
+	;;
+esac
