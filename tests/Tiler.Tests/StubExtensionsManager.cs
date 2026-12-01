@@ -4,8 +4,9 @@ namespace Tiler.Tests;
 
 /// <summary>
 /// The fake `org.gnome.Shell.Extensions` manager: answers `GetExtensionInfo` in the shell's `a{sv}`
-/// shape so doctor's enabled/disabled split can be proven without a GNOME session. It claims a name
-/// of its own because a real session holds `org.gnome.Shell` on the user bus.
+/// shape so doctor's enabled/disabled split can be proven without a GNOME session, and records the
+/// `EnableExtension`/`DisableExtension` calls install-helper makes. It claims a name of its own
+/// because a real session holds `org.gnome.Shell` on the user bus.
 /// </summary>
 internal sealed class StubExtensionsManager : IMethodHandler, IAsyncDisposable
 {
@@ -20,6 +21,9 @@ internal sealed class StubExtensionsManager : IMethodHandler, IAsyncDisposable
     public uint State { get; set; } = 1;
 
     public string Version { get; set; } = "1.0.0";
+
+    /// <summary>The enable/disable calls seen, in order, so a mirror-uninstall can be proven.</summary>
+    public List<string> ExtensionCalls { get; } = [];
 
     public static async Task<StubExtensionsManager> StartAsync(string address)
     {
@@ -43,6 +47,19 @@ internal sealed class StubExtensionsManager : IMethodHandler, IAsyncDisposable
 
     public ValueTask HandleMethodAsync(MethodContext context)
     {
+        if (context.Request.MemberAsString is "EnableExtension" or "DisableExtension")
+        {
+            ExtensionCalls.Add(context.Request.MemberAsString);
+            if (!context.NoReplyExpected)
+            {
+                MessageWriter reply = context.CreateReplyWriter(null);
+                context.Reply(reply.CreateMessage());
+                reply.Dispose();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
         if (context.Request.MemberAsString != "GetExtensionInfo")
         {
             context.ReplyError("org.freedesktop.DBus.Error.UnknownMethod",

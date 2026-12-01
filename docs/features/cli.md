@@ -8,7 +8,7 @@ fast, stateless, single-invocation tool.
 ```
 tiler <position> [options]
 tiler gui [options]
-tiler install-helper [--yes]
+tiler install-helper [--yes | --remove]
 tiler doctor
 ```
 
@@ -20,6 +20,8 @@ tiler doctor
 |---|---|---|
 | `--verbose` | all | stderr diagnostics (backend chosen, monitor rect, applied rect) |
 | `--dry-run` | position | resolve and log the target rect, apply nothing |
+| `--yes` | install-helper | skip the consent question (unattended installs) |
+| `--remove` | install-helper | uninstall: remove the extension and its `enabled-extensions` entry, keep the consent record |
 | `--gui` | — | alias for `tiler gui` |
 
 Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>`
