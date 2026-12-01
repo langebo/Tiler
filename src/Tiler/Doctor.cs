@@ -1,6 +1,5 @@
 using Tiler.Backends;
 using Tiler.Backends.Wayland;
-using Tiler.Backends.X11;
 using Tiler.DBus;
 using Monitor = Tiler.Engine.Monitor;
 
@@ -38,7 +37,6 @@ internal static class Doctor
     /// says it, and cli.md keeps doctor's stderr empty.
     /// </summary>
     internal static BackendFactory DefaultBackends(string? busAddress) => new(
-        x11: () => new X11Backend(),
         wayland: () => new WaylandBackend(busAddress, diagnostics: TextWriter.Null));
 
     /// <param name="shellBusName">See <see cref="ShellExtensionsProbe.ProbeAsync"/>: a wire-test seam.</param>
@@ -49,23 +47,22 @@ internal static class Doctor
         var kind = SessionDetector.Resolve(sessionType);
         rows.Add(kind switch
         {
-            BackendKind.X11 => new DoctorRow(true, "session x11"),
             BackendKind.Wayland => new DoctorRow(true, "session wayland"),
+            BackendKind.X11 => new DoctorRow(false, "session x11 unsupported",
+                "tiler supports Wayland sessions only; run it from a Wayland session"),
             // Not exit 6: an unknown session is one red row here, not the end of the report.
             _ => new DoctorRow(false, "session unknown",
-                "your desktop session did not report x11 or wayland; set XDG_SESSION_TYPE to x11 or wayland"),
+                "your desktop session did not report wayland; set XDG_SESSION_TYPE to wayland"),
         });
 
-        if (kind is { } session)
+        if (kind is BackendKind.Wayland)
         {
             var backend = backends.Create(sessionType);
             var health = await backend.CheckAsync().ConfigureAwait(false);
             rows.Add(health.Ok
                 ? new DoctorRow(true, $"backend {backend.Name} ({health.Detail})")
                 : new DoctorRow(false, $"backend {backend.Name}: {health.Detail}",
-                    session == BackendKind.X11
-                        ? "run tiler inside an X11 session with $DISPLAY set"
-                        : WaylandBackend.REMEDIATION));
+                    WaylandBackend.REMEDIATION));
 
             if (health.Ok)
             {
@@ -75,11 +72,8 @@ internal static class Doctor
                     : monitors.Select(monitor => new DoctorRow(true, MonitorText(monitor))));
             }
 
-            if (session == BackendKind.Wayland)
-            {
-                rows.Add(HelperRow(await ShellExtensionsProbe.ProbeAsync(busAddress, dataHome, shellBusName)
-                    .ConfigureAwait(false)));
-            }
+            rows.Add(HelperRow(await ShellExtensionsProbe.ProbeAsync(busAddress, dataHome, shellBusName)
+                .ConfigureAwait(false)));
         }
 
         rows.Add(new DoctorRow(true, $"config schema: {NOT_YET}"));

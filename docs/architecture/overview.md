@@ -14,7 +14,6 @@
 │   Position math · Monitor model · Tile computation · Routing    │
 ├──────────────────────────────────────────────────────────────────┤
 │ Backends (IWindowBackend)                                       │
-│   X11Backend          P/Invoke libX11 (+Xrandr)                 │
 │   WaylandBackend      D-Bus proxy → own GNOME extension helper   │
 ├──────────────────────────────────────────────────────────────────┤
 │ Cross-cutting                                                   │
@@ -36,11 +35,10 @@
 
 ## Environment selection
 
-1. `XDG_SESSION_TYPE` is the primary switch: `x11` → X11Backend, `wayland` → WaylandBackend.
-2. An unknown or unset value is a clear error with its own exit code (6, see cli.md) — **no
-   silent cross-protocol fallback** (e.g. a Wayland session with a leftover `$DISPLAY` must
-   not tile via X11, it can't). Exit code 3 stays for "no backend available" (no `$DISPLAY`
-   under X11, helper extension inactive on Wayland).
+1. `XDG_SESSION_TYPE` is the primary switch: `wayland` → WaylandBackend; anything else
+   (including `x11`) is a clear error with its own exit code (6, see cli.md) — **no
+   silent cross-protocol fallback**. X11 sessions are not supported. Exit code 3 stays
+   for "no backend available" (helper extension inactive on Wayland).
 
 ## Solution layout (proposed)
 
@@ -53,7 +51,6 @@ Tiler.sln
 │   │   ├── Backends/
 │   │   │   ├── IWindowBackend.cs   the backend contract
 │   │   │   ├── BackendFactory.cs   session detection; the only place a protocol is chosen
-│   │   │   ├── X11/            P/Invoke marshalling, _NET atom handling
 │   │   │   └── Wayland/        D-Bus proxy (Tmds source gen), helper checks
 │   │   ├── Config/             GSettings access
 │   │   ├── Keybindings/
@@ -62,7 +59,6 @@ Tiler.sln
 │   └── Tiler.Helper/           (packaging-only) the GNOME extension (C/JS, not C#)
 ├── tests/
 │   ├── Tiler.Tests/            xunit: math, config diffing, keybindings
-│   └── Tiler.X11.Tests/        Xvfb integration
 └── packaging/                  flatpak/, obs/, snap/
 ```
 

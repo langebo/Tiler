@@ -51,8 +51,8 @@ budget for it, don't hide it.
    `org.gnome.Shell.Extensions.EnableExtension` on `/org/gnome/Shell` (the manager lives in a
    D-Bus-activated service on GNOME 51). A freshly copied extension is only scanned at shell
    start, and that call is then a no-op, so surface a precise reload instruction (one-time,
-   clearly explained): on Wayland that is log out and back in — `alt+F2` → `restart` exists
-   on X11 only, and `ReloadExtension` is deprecated.
+   clearly explained): on Wayland that is log out and back in — `ReloadExtension` is
+   deprecated.
 6. **Verify:** wait for bus name `dev.blange.Tiler` (≤ 10 s); success → done; timeout →
    remediation message (the reload instruction from step 5) and exit 3.
 7. **Uninstall:** mirror of 4–5 (remove dir, remove from `enabled-extensions`,

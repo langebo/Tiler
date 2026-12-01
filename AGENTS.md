@@ -1,7 +1,7 @@
 # Tiler — agent instructions
 
 A personal desktop tool: one .NET 11 Native AOT binary that tiles the focused window on GNOME
-(Wayland and X11). Background lives in `README.md`; intended behavior lives in `docs/`.
+(Wayland). Background lives in `README.md`; intended behavior lives in `docs/`.
 This file is the contract for coding agents working in this repo — rules that are not obvious
 from the code. Keep it short; if a rule is already in `docs/`, link instead of repeating.
 
@@ -19,8 +19,8 @@ from the code. Keep it short; if a rule is already in `docs/`, link instead of r
 - **Headless CLI never needs GTK.** Nothing in the shipping binary may reference GTK; the
   dialog is an opt-in subcommand (`docs/features/settings-dialog.md`).
 - **No silent cross-protocol fallback.** A Wayland session with no helper is an error with a
-  clear message and exit code 3 — never tile through `$DISPLAY` behind the user's back
-  (`docs/architecture/overview.md`).
+  clear message and exit code 3; an X11 session is rejected outright (exit 6) — never tile
+  through `$DISPLAY` behind the user's back (`docs/architecture/overview.md`).
 - **State lives in standard locations.** Config and keybindings only through GSettings / XDG
   paths, Flatpak-compatible. No files under the repo, no `$HOME` dotfiles of our own.
 
@@ -30,12 +30,11 @@ from the code. Keep it short; if a rule is already in `docs/`, link instead of r
 |---|---|
 | `src/Tiler/Program.cs` | entry point, `CommandLineParser` wiring, `DynamicDependency` on the options type, session-type routing |
 | `src/Tiler/Repositioner.cs` | the resolved-rect route over `IWindowBackend` (both sessions) |
-| `src/Tiler/Backends/` | `IWindowBackend` + `BackendFactory` (session detection); `Backends/X11/` is the shipped X11 backend, with all marshalling in `X11/Native/` (one file per library) |
+| `src/Tiler/Backends/` | `IWindowBackend` + `BackendFactory` (session detection); `Backends/Wayland/` is the shipped backend |
 | `src/Tiler/Engine/` | `Position`, `TileCalculator`, the `Monitor`/`FocusResult`/`TileRect` records and the typed `TilerException`s |
 | `src/Tiler/MoveOptions.cs` | CLI surface, plus `PositionParser` (kebab/case-insensitive token → `Position`) |
 | `src/Tiler/Dbus/` | Tmds.DBus proxy for the Wayland helper; `Tiler.xml` is an `AdditionalFile` for the source generator |
 | `tests/Tiler.Tests/` | unit tests, no display required |
-| `tests/Tiler.X11.Tests/` | Xvfb integration against the shipping X11 backend, plus its EWMH fixture and xrandr/xwininfo oracles |
 | `tests/Tiler.AotGui.Spike/` | throwaway spike, deliberately outside `Tiler.sln` |
 
 The target layout and its invariants (pure tile math, backends only report monitors and apply a
@@ -46,12 +45,12 @@ folders for future epics.
 
 - Match the file you are in. There is no `.editorconfig`: file-scoped namespaces, 4-space
   indent, `Nullable` enabled globally, constants in `SCREAMING_SNAKE_CASE`.
-- Comments explain *why* the code cannot show it (see `tests/Tiler.X11.Tests/X11FactAttribute.cs`);
-  no narration of what the next line does.
+- Comments explain *why* the code cannot show it (see
+  `tests/Tiler.Tests/DbusFactAttribute.cs`); no narration of what the next line does.
 - Smallest correct diff. No drive-by renames, reformatting, or refactors of untouched code. If
   you notice unrelated dead code, mention it; do not delete it.
-- Tests are xunit and named after the behavior they pin. Display-dependent tests use
-  `X11Fact` / `XvfbFact` so a plain `dotnet test` on a desktop still passes. Never delete, skip
+- Tests are xunit and named after the behavior they pin. D-Bus-dependent tests use `DbusFact`
+  so a plain `dotnet test` on a desktop without a session bus still passes. Never delete, skip
   or weaken an existing test to get green — a test that looks wrong is reported, not edited.
 - Spikes stay out of `Tiler.sln`, and nothing in the shipping build may depend on them. Only
   delete a spike when the board issue's decision is recorded.
@@ -60,7 +59,7 @@ folders for future epics.
 
 ```bash
 dotnet build
-xvfb-run -a dotnet test                     # full suite; plain `dotnet test` skips X11 tests
+dotnet test                                # full suite; no display required
 ```
 
 Add an AOT publish when the change touches AOT-sensitive code (reflection, serialization,
@@ -68,7 +67,7 @@ P/Invoke, trimming, `*.csproj`, `Directory.Build.props`):
 
 ```bash
 dotnet publish src/Tiler/Tiler.csproj -c Release -r linux-x64 -o out
-xvfb-run -a ./out/tiler --version
+./out/tiler --version
 ```
 
 - Report the exact commands and their output. "Tests pass" without the command is not evidence.
@@ -84,7 +83,7 @@ xvfb-run -a ./out/tiler --version
 - Work happens on a branch, never on `main` (protected). Board task branches are `task/TL-xxx`;
   other work uses a descriptive branch (`chore/…`, `docs/…`).
 - Commit subjects are `<type>(<scope>): <imperative summary>`, with the task ID as the scope for
-  board tasks — `feat(TL-203): add X11 backend`, `docs(TL-105): record spike findings`,
+  board tasks — `feat(TL-206): add doctor report`, `docs(TL-304): record mutter API checks`,
   `ci(TL-104): …`. Types in use: `feat`, `fix`, `ci`, `docs`, `spike`, `chore`.
 - One task = one branch = one PR, merged with a merge commit (no squash) and a
   `Closes #<issue>` line in the body. Never `--admin` a merge, never force-push anything except

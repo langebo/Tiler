@@ -13,7 +13,7 @@ in `packaging/flatpak/tiler.json`.
   "sdk": "org.gnome.Sdk",
   "finish-args": [
     "--share=ipc",
-    "--socket=fallback-x11",          // X11 path: real $DISPLAY access
+    "--socket=fallback-x11",          // XWayland for the GTK4 dialog on request — the CLI never uses it
     "--socket=wayland",               // only needed for the GTK4 dialog
     "--device=dri",
     "--talk-name=org.gnome.Shell",    // helper enable + enabled-extensions discovery
@@ -64,6 +64,6 @@ step → it gets its own CI job before M5 starts.
 
 ## Acceptance
 
-Fresh Fedora + GNOME (Wayland) and an X11 session:
+Fresh Fedora + GNOME (Wayland):
 `flatpak install` from our remote → `tiler doctor` all green → shortcuts registered and
-working → dialog opens. On X11: no helper install attempted, no extension side effects.
+working → dialog opens.

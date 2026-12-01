@@ -105,7 +105,7 @@ internal sealed class WaylandBackend : IWindowBackend
 
     private string? BusAddress => _address ?? Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
 
-    // The connection lives as long as the process, like X11Backend's display.
+    // The connection lives as long as the process.
     private async Task<Connection> ConnectionAsync()
     {
         if (_connection is not null)

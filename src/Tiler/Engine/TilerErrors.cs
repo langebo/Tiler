@@ -23,17 +23,11 @@ public sealed class BadUsage(string problem, IReadOnlyList<string> acceptedPosit
 public sealed class NoBackend(string? sessionTypeValue) : TilerException(
     6,
     "no backend for this session",
-    $"XDG_SESSION_TYPE is {VariableState.Describe(sessionTypeValue)}; set XDG_SESSION_TYPE to x11 or wayland")
+    VariableState.IsX11(sessionTypeValue)
+        ? "XDG_SESSION_TYPE is x11; tiler supports Wayland sessions only"
+        : $"XDG_SESSION_TYPE is {VariableState.Describe(sessionTypeValue)}; set XDG_SESSION_TYPE to wayland")
 {
     public string? SessionTypeValue { get; } = sessionTypeValue;
-}
-
-public sealed class NoDisplay(string? display) : TilerException(
-    3,
-    "no X11 display",
-    $"DISPLAY is {VariableState.Describe(display)}; run tiler inside an X11 session")
-{
-    public string? Display { get; } = display;
 }
 
 public sealed class NoFocusedWindow(string? sessionType) : TilerException(
@@ -93,6 +87,9 @@ public sealed class ApplyFailed(ulong windowId, TileRect rect, string reason) : 
 // whoever debugs the exit code looking at the wrong cause.
 file static class VariableState
 {
+    public static bool IsX11(string? value) =>
+        string.Equals(value?.Trim(), "x11", StringComparison.OrdinalIgnoreCase);
+
     public static string Describe(string? value) => value switch
     {
         null => "unset",

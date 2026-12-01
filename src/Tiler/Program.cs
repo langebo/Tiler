@@ -4,7 +4,6 @@ using CommandLine.Text;
 using Tiler;
 using Tiler.Backends;
 using Tiler.Backends.Wayland;
-using Tiler.Backends.X11;
 using Tiler.Engine;
 
 internal class Program
@@ -40,9 +39,8 @@ internal class Program
             var sessionType = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE");
 
             // The factory is the single selection point. It throws NoBackend (exit 6) for an
-            // unknown or unset session type, so there is no cross-protocol fallback.
+            // unknown or X11 session, so there is no cross-protocol fallback.
             var backend = new BackendFactory(
-                x11: () => new X11Backend(),
                 wayland: () => new WaylandBackend()).Create(sessionType);
 
             await Repositioner.RepositionFocusedWindowAsync(backend, position, options.Verbose, options.DryRun)
@@ -62,7 +60,7 @@ internal class Program
 
     private static void RenderNotParsed(ParserResult<MoveOptions> result, IEnumerable<Error> errors)
     {
-        // `--help` and `--version` keep their exit 0, as under `xvfb-run` in CI.
+        // `--help` and `--version` keep their exit 0 in CI.
         if (errors.Any(error => error.Tag == ErrorType.HelpRequestedError))
         {
             Console.Error.WriteLine(HelpText.AutoBuild(result));
