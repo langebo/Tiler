@@ -12,6 +12,8 @@ internal static class ConfigDefaults
     public const string EnabledPositionsKey = "enabled-positions";
     public const string HelperConsentKey = "helper-consent-given";
     public const bool HelperConsentGiven = false;
+    public const string HelperUuidKey = "helper-uuid";
+    public const string HelperUuid = "tiler@blange.dev";
 
     /// <summary>Enum order, which is also the order the enabled list is written in.</summary>
     public static IReadOnlyList<Position> Positions { get; } = Enum.GetValues<Position>();

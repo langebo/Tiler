@@ -28,10 +28,17 @@ internal sealed class GirCoreGSettings : IGSettings
 
     public void SetBoolean(string key, bool value) => _settings!.SetBoolean(key, value);
 
-    public static GirCoreGSettings Open()
+    public static GirCoreGSettings Open() => Open(ConfigDefaults.SchemaId);
+
+    /// <summary>
+    /// An external schema (`org.gnome.shell` for install-helper) opens the same way: looked up
+    /// first, so a missing one degrades to "not installed" instead of <see cref="Settings.New"/>'s
+    /// fatal GLib error.
+    /// </summary>
+    public static GirCoreGSettings Open(string schemaId)
     {
         Gio.Module.Initialize();
-        var installed = SettingsSchemaSource.GetDefault()?.Lookup(ConfigDefaults.SchemaId, recursive: true) is not null;
-        return new GirCoreGSettings(installed ? Settings.New(ConfigDefaults.SchemaId) : null);
+        var installed = SettingsSchemaSource.GetDefault()?.Lookup(schemaId, recursive: true) is not null;
+        return new GirCoreGSettings(installed ? Settings.New(schemaId) : null);
     }
 }
