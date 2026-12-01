@@ -1,5 +1,6 @@
 using Tiler.Backends;
 using Tiler.Backends.Wayland;
+using Tiler.Config;
 using Tiler.DBus;
 using Monitor = Tiler.Engine.Monitor;
 
@@ -19,6 +20,8 @@ internal static class Doctor
     private const string NOT_YET = "not checked — ships with a later release";
     private const string INSTALL_HELPER = "run `tiler install-helper`; after install a shell restart may be required";
     private const string ENABLE_HELPER = "run `gnome-extensions enable tiler@blange.dev`, then log out and back in";
+    private const string INSTALL_SCHEMA =
+        "install the GSettings schema: copy dev.blange.tiler.gschema.xml to /usr/share/glib-2.0/schemas, then run `glib-compile-schemas /usr/share/glib-2.0/schemas`";
 
     public static Task<int> RunAsync()
     {
@@ -28,7 +31,9 @@ internal static class Doctor
             Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"),
             busAddress,
             DataHome(),
-            Console.Out);
+            Console.Out,
+            // Doctor reports a missing schema as its own red row; its stderr stays empty (cli.md).
+            new GSettingsConfig(TextWriter.Null));
     }
 
     /// <summary>
@@ -41,7 +46,8 @@ internal static class Doctor
 
     /// <param name="shellBusName">See <see cref="ShellExtensionsProbe.ProbeAsync"/>: a wire-test seam.</param>
     internal static async Task<int> RunAsync(BackendFactory backends, string? sessionType,
-        string? busAddress, string dataHome, TextWriter output, string shellBusName = ShellExtensionsProbe.SHELL_BUS_NAME)
+        string? busAddress, string dataHome, TextWriter output, GSettingsConfig config,
+        string shellBusName = ShellExtensionsProbe.SHELL_BUS_NAME)
     {
         var rows = new List<DoctorRow>();
         var kind = SessionDetector.Resolve(sessionType);
@@ -76,7 +82,7 @@ internal static class Doctor
                 .ConfigureAwait(false)));
         }
 
-        rows.Add(new DoctorRow(true, $"config schema: {NOT_YET}"));
+        rows.AddRange(ConfigRows(config));
         rows.Add(new DoctorRow(true, $"keybindings: {NOT_YET}"));
         rows.Add(new DoctorRow(true, $"install channel: {NOT_YET}"));
 
@@ -107,6 +113,23 @@ internal static class Doctor
             $"helper {report.Version}, expected {WaylandBackend.HELPER_COMPAT_VERSION}", INSTALL_HELPER),
         _ => new(false, "helper installed; extension state unknown", INSTALL_HELPER),
     };
+
+    /// <summary>
+    /// cli.md reserves the schema row and asks for the effective values; both keep the verdict-first
+    /// line format. The list is printed in enum order so two runs diff clean.
+    /// </summary>
+    private static IEnumerable<DoctorRow> ConfigRows(GSettingsConfig config) =>
+    [
+        config.SchemaInstalled
+            ? new DoctorRow(true, $"config schema {ConfigDefaults.SchemaId}")
+            : new DoctorRow(false, "config schema not installed", INSTALL_SCHEMA),
+        new DoctorRow(true, "config enabled-positions " + string.Join(", ",
+            ConfigDefaults.Positions.Where(config.EnabledPositions.Contains).Select(ConfigDefaults.Token))),
+        .. ConfigDefaults.Positions.Select(position => new DoctorRow(true,
+            $"config keybinding-{ConfigDefaults.Token(position)} {Accelerator(config.KeybindingFor(position))}")),
+    ];
+
+    private static string Accelerator(string accelerator) => accelerator.Length == 0 ? "(unbound)" : accelerator;
 
     private static string MonitorText(Monitor monitor) =>
         $"monitor {monitor.Name} {monitor.Width}x{monitor.Height} at {monitor.X},{monitor.Y} " +
