@@ -12,8 +12,6 @@ WorkHeight, Name }` (see architecture/backends.md). All coordinates are screen-a
 - `WorkX…WorkHeight`: the area free of top bar / docks / reserved panels.
   - **Wayland:** mutter's per-monitor work area, exposed by our helper
     (`display.get_monitors()` + work-area query).
-  - **X11:** RANDR `RRMonitor.work*` when per-monitor; degraded fallback to
-    `_NET_WORKAREA` (primary screen only) documented in backends.md.
 
 ## Rules
 
@@ -27,12 +25,12 @@ WorkHeight, Name }` (see architecture/backends.md). All coordinates are screen-a
    decision). No cross-monitor movement; a `--monitor` targeting flag is post-v1.
 4. **Disconnected/changing monitors:** geometry is resolved at command time, never cached
    across invocations (CLI process is short-lived, so this is free). The settings dialog
-   re-queries on monitor-change signals (`org.freedesktop.DisplayManager`/randr events)
+   re-queries on monitor-change signals (`org.freedesktop.DisplayManager` events)
    while open.
 5. **Primary monitor** carries no special meaning in v1.
 6. Mixed-DPI: each monitor's geometry is used in its own physical pixels as reported by
    the backend; no logical/physical scaling conversion is done by the engine
-   (mutter/X server report what they apply). Documented as a known limitation; per-monitor
+   (mutter reports what it applies). Documented as a known limitation; per-monitor
    DPI is a post-v1 concern.
 7. Ultrawide / non-16:9: no aspect assumptions anywhere — the grid model in
    window-positions.md handles any ratio.
@@ -47,16 +45,10 @@ WorkHeight, Name }` (see architecture/backends.md). All coordinates are screen-a
 
 ## Verification acceptance (v1)
 
-- Dual-monitor rects: covered end to end by `X11MultiMonitorTests` — the shipping CLI on one
-  4480×1440 RANDR-disabled Xvfb whose monitor list and work area are seeded as
-  `_NET_LIST_OF_MONITORS` / `_NET_WORKAREA`, i.e. through the shipped EWMH fallback: a window
-  focused on either monitor tiles on its own monitor in screen-absolute coordinates, `Full`
-  excludes the top bar on the offset monitor, the center rule beats the top-left corner on the
-  boundary, the corner rule covers a center in a multihead gap, and both stale-state shapes
-  exit 5. The dual-*RandR* read-back stays open until a server accepts `RRSetMonitor`
-  (`docs/architecture/backends.md`); the per-monitor clipping math is additionally pinned by
-  `X11MonitorWorkAreaTests`.
 - Wayland dual-monitor (manual matrix): top bar excluded from `Full`, per-monitor
-  work areas respected.
+  work areas respected, a window focused on either monitor tiles on its own monitor in
+  screen-absolute coordinates.
+- The multi-monitor math (center rule, corner rule, stale-state exits) is pinned by the
+  unit suite against the shared `Monitor` model.
 - Disconnecting the focused monitor and re-issuing the command works without restart
   (inherent: no daemon).

@@ -57,4 +57,3 @@ public interface IConfig {
 
 GSettings facade is injected → unit tests: defaults, persistence round-trip,
 corrupt/missing schema degradation, schema-additive-migration (old data + new key).
-Live dconf round-trip covered in the Xvfb integration suite.

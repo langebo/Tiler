@@ -10,10 +10,10 @@ deterministic build flags, commit SHA embedded in the binary (`tiler --version`)
 1. **build**: `dotnet build` (net11), both RIDs `linux-x64`/`linux-arm64`
    (arm64 via `ubuntu-24.04-arm` runner or QEMU-free cross AOT — AOT cross-compiles
    without emulation; verify in M0).
-2. **test**: xunit (unit + Xvfb integration). Xvfb setup:
-   `sudo apt-get install xvfb x11-xserver-utils xdotool` + `xvfb-run` wrapper.
+2. **test**: xunit (unit only — no headless mutter exists for CI).
 3. **aot**: full `dotnet publish -c Release` per RID; assert binary size < budget
-   (warn-only, tracked over time) and `tiler doctor` runs clean under Xvfb.
+   (warn-only, tracked over time) and `tiler doctor` runs clean on a Wayland session
+   (manual matrix; CI smoke-checks `tiler --version`).
 4. **flatpak-sdk**: (from M5) flatpak-builder dry build in the GNOME SDK — the
    AOT-inside-SDK risk gets a standing CI job before M5 work starts.
 5. **helper**: `node --test` on `extension.js` D-Bus handlers with the mutter stub.
@@ -45,7 +45,6 @@ Gate: branch `main` is green, tag matches `vX.Y.Z` (semver only).
 - [ ] `ci.yml` green on the tag commit
 - [ ] manual matrix: GNOME Wayland (current stable, x64) — install helper, all 11
       positions, 2 monitors, dialog
-- [ ] manual matrix: GNOME X11 (or Xorg session) — native path, no helper
 - [ ] `tiler doctor` clean on: fresh profile, upgraded profile, flatpak, rpm
 - [ ] OBS builds green, flatpak bundle verified on a clean VM
 - [ ] release published, remote refreshed, changelog posted

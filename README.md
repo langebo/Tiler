@@ -1,6 +1,6 @@
 # Tiler
 
-Tile the focused window to predefined zones on any GNOME desktop — Wayland **and** X11 —
+Tile the focused window to predefined zones on any GNOME Wayland desktop —
 with app-managed keybindings, a small settings dialog, and runtime screen detection.
 
 App id `dev.blange.tiler` · binary `tiler` · D-Bus name `dev.blange.Tiler`
@@ -23,16 +23,14 @@ Build & test (Linux; only the .NET 11 SDK needed):
 `git clone <repo> && cd Tiler` · `dotnet build` · `dotnet test` · ship:
 `dotnet publish -c Release -r linux-x64` (Native AOT single binary →
 `bin/Release/net11.0/linux-x64/publish/tiler`; AOT publish additionally needs `clang`,
-and `zlib1g-dev` on a stock Ubuntu box). X11 integration tests need a display:
-prefix `dotnet test` with `xvfb-run -a` on a headless box (`xvfb` package).
+and `zlib1g-dev` on a stock Ubuntu box).
 
 ## The plan
 
 v1 turns this into a real, installable application (spike-gated scope, now locked — see
 [docs/README.md](docs/README.md)):
 
-- **Hybrid window manipulation** — native X11 on X11 (function-pointer interop via
-  `NativeLibrary.Load`, proven AOT-clean); a small dedicated Wayland helper extension
+- **Wayland window manipulation** — a small dedicated Wayland helper extension
   (auto-install with one-time consent, proven live on GNOME Shell 51 — a fresh install
   only loads after a log out/in)
 - **Runtime geometry** — monitor/work-area auto-detection, multi-monitor rules
@@ -63,11 +61,11 @@ code and engineering documentation.
 - Works headless-CLI even without a GUI library present (dialog is an opt-in subcommand).
 - No third-party GNOME extension dependency (our own helper is the only Wayland requirement).
 - Config and keybinding state live in standard GSettings locations (Flatpak-compatible).
-- GNOME support window: current − 2 stable releases (both extension and X11 paths must support it).
+- GNOME support window: current − 2 stable releases (extension path).
 
 ## Testing strategy
 
 - **Unit (CI, every PR):** position math, geometry/rounding, keybinding GSettings diffing, config loading — pure functions, no display needed.
-- **Integration (CI, Xvfb):** X11 backend against Xvfb + EWMH fake (`_NET_WORKAREA`, `_NET_LIST_OF_MONITORS`); assert tiled coordinates.
-- **Wayland:** requires real GNOME (mutter) — manual smoke matrix per supported GNOME release; not automated in CI (no headless mutter).
+- **Integration:** the Wayland helper path needs real GNOME (mutter) — manual smoke
+  matrix per supported GNOME release; not automated in CI (no headless mutter).
 - **Packaging (CI, on tag):** flatpak-builder bundle builds; OBS source upload verifies with a build on Tumbleweed.

@@ -32,19 +32,18 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 | 0 | success (or idempotent no-op) |
 | 1 | bad usage / unknown position (parser error) |
 | 2 | no focused window (e.g. overview open, lock screen) |
-| 3 | backend unavailable (no `$DISPLAY` under X11; helper extension not active on Wayland) — message always includes the remediation command |
+| 3 | backend unavailable (helper extension not active on Wayland) — message always includes the remediation command |
 | 4 | window not tileable or geometry rejected (override-redirect, min-size guard, `ApplyFailed` when the backend rejects the rectangle) |
 | 5 | stale/inconsistent monitor state |
-| 6 | session type unknown or unset (`XDG_SESSION_TYPE` is neither `x11` nor `wayland`) — the message names the value and the remediation; never a cross-protocol fallback |
+| 6 | session type not Wayland (`XDG_SESSION_TYPE` is unset, unknown or `x11` — X11 sessions are not supported) — the message names the value and the remediation; never a cross-protocol fallback |
 | 7 | `tiler doctor` found a broken subsystem (the red lines on the report name the remediation) |
 
 ## Behavior contract
 
-- **Startup path:** read `$XDG_SESSION_TYPE` → pick backend → (Wayland) verify helper
-  bus name → get monitors + focused window → compute rect → apply → exit. Budget:
-  p95 < 150 ms on an AOT binary (keybinding feel). Measure in CI — the probe is
-  `tiler full` on a bare Xvfb (no focused window, so
-  it times the startup path up to the focus read, not a tile).
+- **Startup path:** read `$XDG_SESSION_TYPE` → verify helper bus name → get monitors +
+  focused window → compute rect → apply → exit. Budget: p95 < 150 ms on an AOT binary
+  (keybinding feel). Measure in CI — the probe is `tiler full` with no session bus
+  (helper unavailable, so it times the startup path up to the D-Bus attempt, not a tile).
 - **Output policy:** success is silent — stdout stays empty (no noise for keybinding
   users); all diagnostics, including the resolved rect that `--verbose` prints, go to
   stderr.

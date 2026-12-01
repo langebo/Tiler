@@ -45,9 +45,9 @@ skipped and surfaced in the dialog/doctor, never overwritten.
 
 - Keybindings only fire when a *normal* window has focus; on overview/lock screen they
   do not (GNOME behavior) — documented in the dialog.
-- Custom keybindings on **Wayland** work the same as X11 (shell feature, session-agnostic)
-  — no extra permission needed. The helper extension is only required for the *move*
-  itself.
+- Custom keybindings work the same on any session type (shell feature,
+  session-agnostic) — no extra permission needed. The helper extension is only required
+  for the *move* itself.
 - These are GNOME-specific. KDE/XFCE/Cinnamon support (post-v1) replaces this component
   with a DE-specific implementation behind the same `IKeybindingManager` interface.
 

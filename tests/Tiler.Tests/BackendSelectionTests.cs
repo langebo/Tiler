@@ -28,20 +28,18 @@ public class BackendSelectionTests
         Assert.Null(SessionDetector.Resolve(sessionType));
 
     [Fact]
-    public void FactoryReturnsProviderOfDetectedKind()
+    public void FactoryReturnsTheWaylandProvider()
     {
-        var x11 = new FakeBackend();
         var wayland = new FakeBackend();
-        var factory = new BackendFactory(() => x11, () => wayland);
+        var factory = new BackendFactory(() => wayland);
 
-        Assert.Same(x11, factory.Create("x11"));
         Assert.Same(wayland, factory.Create("wayland"));
     }
 
     [Fact]
     public void FactoryThrowsNoBackendForUnsetSession()
     {
-        var error = Assert.Throws<NoBackend>(() => new BackendFactory(() => new FakeBackend(), () => new FakeBackend()).Create(null));
+        var error = Assert.Throws<NoBackend>(() => new BackendFactory(() => new FakeBackend()).Create(null));
 
         Assert.Equal(6, error.ExitCode);
         Assert.Null(error.SessionTypeValue);
@@ -51,20 +49,25 @@ public class BackendSelectionTests
     [Fact]
     public void FactoryThrowsNoBackendForUnknownSession()
     {
-        var error = Assert.Throws<NoBackend>(() => new BackendFactory(() => new FakeBackend(), () => new FakeBackend()).Create(" mir "));
+        var error = Assert.Throws<NoBackend>(() => new BackendFactory(() => new FakeBackend()).Create(" mir "));
 
         Assert.Equal(6, error.ExitCode);
         Assert.Equal(" mir ", error.SessionTypeValue);
         Assert.Contains("\" mir \"", error.Detail);
     }
 
-    [Fact]
-    public void FactoryThrowsNoBackendWhenKindHasNoProvider()
+    // X11 is detected only so it can be rejected by name, never silently tiled through.
+    [Theory]
+    [InlineData("x11")]
+    [InlineData("X11")]
+    [InlineData("  x11\t")]
+    public void FactoryThrowsNoBackendNamingWaylandForX11(string sessionType)
     {
-        var error = Assert.Throws<NoBackend>(() => new BackendFactory(wayland: () => new FakeBackend()).Create("x11"));
+        var error = Assert.Throws<NoBackend>(() => new BackendFactory(() => new FakeBackend()).Create(sessionType));
 
         Assert.Equal(6, error.ExitCode);
-        Assert.Equal("x11", error.SessionTypeValue);
+        Assert.Equal(sessionType, error.SessionTypeValue);
+        Assert.Contains("tiler supports Wayland sessions only", error.Detail);
     }
 
     [Fact]
@@ -101,19 +104,6 @@ public class BackendSelectionTests
         Assert.Equal((4242UL, new TileRect(0, 32, 960, 1048)), Assert.Single(backend.Applied));
     }
 
-    [Theory]
-    [InlineData(null, "DISPLAY is unset; run tiler inside an X11 session")]
-    [InlineData("", "DISPLAY is empty; run tiler inside an X11 session")]
-    [InlineData(":0", "DISPLAY is set to \":0\"; run tiler inside an X11 session")]
-    public void NoDisplayReportsTheDisplayVariableState(string? display, string expectedDetail)
-    {
-        var error = new NoDisplay(display);
-
-        Assert.Equal(3, error.ExitCode);
-        Assert.Equal(display, error.Display);
-        Assert.Equal(expectedDetail, error.Detail);
-    }
-
     [Fact]
     public void TypedErrorsCarryTheirContext()
     {
@@ -122,7 +112,6 @@ public class BackendSelectionTests
         Assert.Equal(123UL, notTileable.WindowId);
         Assert.Equal("override-redirect", notTileable.Reason);
 
-        Assert.Equal(3, new NoDisplay(null).ExitCode);
         Assert.Contains("XDG_SESSION_TYPE is empty", new NoBackend("").Detail);
         Assert.Equal(2, new NoFocusedWindow("x11").ExitCode);
         Assert.Equal("unknown session reported no focused window", new NoFocusedWindow("").Detail);

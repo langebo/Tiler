@@ -18,15 +18,14 @@ public static class SessionDetector
     };
 }
 
-// The single place that decides which protocol is active; `$DISPLAY` is never consulted, so a
-// Wayland session cannot silently fall back to X11.
-public sealed class BackendFactory(Func<IWindowBackend>? x11 = null, Func<IWindowBackend>? wayland = null)
+// The single place that decides which protocol is active; `$DISPLAY` is never consulted. X11 is
+// detected only so it can be rejected with a clear message, never silently tiled through.
+public sealed class BackendFactory(Func<IWindowBackend>? wayland = null)
 {
     public IWindowBackend Create(string? sessionType = null)
     {
         var provider = SessionDetector.Resolve(sessionType) switch
         {
-            BackendKind.X11 => x11,
             BackendKind.Wayland => wayland,
             _ => null,
         };

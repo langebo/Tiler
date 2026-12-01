@@ -10,7 +10,7 @@ public interface IWindowBackend
     // Focused window; includes monitor id + client (unframed) geometry
     Task<FocusResult?> GetFocusedWindowAsync();   // null → no focusable window
     Task ApplyRectangleAsync(ulong windowId, TileRect rect);  // absolute coords, client area
-    string Name { get; }  // "x11" | "wayland"
+    string Name { get; }  // "wayland"
     Task<HealthStatus> CheckAsync();  // for `tiler doctor`
 }
 
@@ -25,72 +25,8 @@ public record TileRect(int X, int Y, int Width, int Height);  // absolute, clien
 
 - `TileRect` is computed by the engine from `(Monitor, Position)` — the backend just applies it.
 - Coordinates are **screen-absolute** (multi-monitor aware), not per-monitor relative.
-- `windowId` is opaque to the engine: X11 window id (uint) vs. Wayland mutter window id (uint) —
-  both fit `ulong`. The same value that a backend reported goes back into `ApplyRectangleAsync`.
-
-## X11Backend (P/Invoke libX11 + Xrandr)
-
-Library: `libX11.so.6` + `libXrandr.so.2` via native interop (no libXext/XCB; both
-are standard X11 userland deps, packaged per distro). Link at runtime, resolve
-`dlopen("libX11.so.6")` so AOT stays self-contained.
-
-Atom/protocol operations (all EWMH + core):
-- Display: `XOpenDisplay` / `$DISPLAY`; screen = `DefaultScreen`.
-- Focus: `_NET_ACTIVE_WINDOW` on root (returns 0 → no focus).
-- Client geometry: frame = `XQueryTree` parent, frame origin =
-  `XTranslateCoordinates(frame, root)`; read `_NET_FRAME_EXTENTS` (`left top right bottom`)
-  to derive client area. CSD windows (no reparenting frame, `border_width == 0` and no frame
-  extents) tile by their own geometry. (`XGetWindowReparentData` is not a libX11 function —
-  see the deviations note below.)
-- Monitor list: prefer **RANDR** `RRGetMonitors` (monitor geometry + active state). RANDR does
-  not report work areas, so work area = monitor rect ∩ `_NET_WORKAREA` (what GDK does), full
-  monitor when the property is absent. Fallback without RANDR: `_NET_LIST_OF_MONITORS` +
-  `_NET_WORKAREA` (work area of the *primary screen only* — per-monitor work area is then full
-  monitor). Documented degradation, acceptable: X11 multi-monitor with per-monitor docks is rare.
-- Apply: `XMoveResizeWindow` (or `XMoveResizeWindow` on the frame, adjusting for
-  `_NET_FRAME_EXTENTS`) on the client window; use `XSync`/event round-trip to confirm.
-- Skip unmanaged/override-redirect windows (dialogs, docklets): `XGetWindowAttributes`
-  `override_redirect` → error "window not tileable" (exit 4).
-
-Work-area semantics: the top bar / docks are excluded because `_NET_WORKAREA` is the WM's
-work area (clipped to the monitor rect). This replaces the hardcoded 32px offset.
-
-Spike results (TL-105) and the shipped backend (TL-203): the whole surface above was proven
-under Xvfb from a net11 Native AOT binary — `libX11.so.6` / `libXrandr.so.2` resolved with
-`NativeLibrary.Load` + `GetExport` and called through function pointers only (no `DllImport`, so
-no marshalling stub to fall back to). Focus, CSD/framed geometry, `XMoveResizeWindow` and RANDR
-monitors were read back with `xwininfo`/`xrandr`; the `_NET_LIST_OF_MONITORS` path was exercised
-with RANDR disabled. The code now lives in `src/Tiler/Backends/X11/` (`Native/` holds one file
-per library) and is held to account by `tests/Tiler.X11.Tests`, which runs in CI under
-`xvfb-run`; the TL-105 spike project is gone.
-
-Known gap on the dual-monitor side: a bare Xvfb cannot be given several RandR monitors. Probe:
-Xvfb `3840x1080x24`, then `xrandr --listmonitors` → `Monitors: 1`; then
-`xrandr --setmonitor M0 1920/508x1080/286+0+0 none` and
-`xrandr --setmonitor M1 1920/508x1080/286+1920+0 none`, both exit 0 with no message, and
-`xrandr --listmonitors` still says `Monitors: 1`. The server drops `RRSetMonitor`, so
-XRRGetMonitors keeps reporting the single automatic monitor; an Xvfb with two screens plus
-`+xinerama` likewise reports one.
-
-**AC1's "per-monitor work areas (dual-screen Xvfb)" clause is therefore waived for TL-203 by
-user decision** — env-blocked, not silently dropped. What stands instead: the shipped
-per-monitor clipping (`MonitorsFromRandRGeometry`, the loop every RANDR monitor goes through) is
-pinned for two monitors with a work area each, and for the screen-absolute rect of the same
-position on both, by `X11MonitorWorkAreaTests`; the single-monitor RANDR path is covered by
-`X11BackendTests` and the multi-monitor EWMH fallback (with the degradation below) by
-`X11FallbackTests`. The dual-RandR-monitor read-back stays open until a server accepts
-`RRSetMonitor` (needs a real X11 session or an Xdummy/Xephyr-style server, out of TL-203's
-scope).
-
-What stands in the meantime is the EWMH fallback above, held to account end to end by
-`X11MultiMonitorTests` (TL-207): the shipping CLI on a RANDR-disabled Xvfb with two seeded
-monitors, asserting screen-absolute tiled rects for both monitors, the top-bar exclusion, the
-center/corner monitor rules and the stale-state exits.
-
-Details that deviated from the text above: `XGetWindowReparentData` does not exist (real calls
-now listed above); RANDR has no work-area field, so work areas come from `_NET_WORKAREA`;
-`_NET_LIST_OF_MONITORS` has no authoritative layout — read as flat CARDINAL x/y/width/height
-rects per monitor.
+- `windowId` is opaque to the engine: the Wayland mutter window id (uint) fits `ulong`. The
+  same value that a backend reported goes back into `ApplyRectangleAsync`.
 
 ## WaylandBackend (D-Bus → own helper extension)
 
@@ -164,7 +100,7 @@ not edited here; TL-301/TL-304 consume these):
 - Enable step “call `org.gnome.Shell.EnableExtension` where available” — that interface name
   does not exist; it is `org.gnome.Shell.Extensions.EnableExtension` on `/org/gnome/Shell`, and
   it is a no-op for a fresh install (the shell has not scanned it). The spec's
-  “alt+F2 → `restart`” instruction is X11-only; on Wayland the only reload is log out/in.
+  “alt+F2 → `restart`” reload does not exist on Wayland; the only reload is log out/in.
 - “The extension pins `api-version` in `metadata.json`” — GNOME 51 extension metadata has no
   `api-version` key; the version pin is `shell-version` (a list).
 - `global.window_focus`, `global.get_window_manager()` and the shipping
@@ -172,23 +108,21 @@ not edited here; TL-301/TL-304 consume these):
 
 ## Geometry provider note
 
-Both backends populate the same `Monitor` model, so the engine is identical across
-protocols. Multi-monitor rules (which monitor a tile lands on, how "full" works, etc.)
+The backend populates the same `Monitor` model the engine consumes, so the engine is
+protocol-agnostic. Multi-monitor rules (which monitor a tile lands on, how "full" works, etc.)
 live in features/runtime-geometry.md.
 
 ## Errors
 
 Backends surface typed errors the CLI maps to exit codes (see cli.md):
-`NoDisplay`, `NoFocusedWindow`, `WindowNotTileable`, `HelperUnavailable`, `ApplyFailed`.
+`NoFocusedWindow`, `WindowNotTileable`, `HelperUnavailable`, `ApplyFailed`.
 Environment detection adds one more, raised before any backend exists: `NoBackend` —
-`XDG_SESSION_TYPE` missing or not `x11`/`wayland` (exit code 6, never a cross-protocol fallback).
-Every error carries the context that made it fail (the `DISPLAY`/`XDG_SESSION_TYPE` value,
+`XDG_SESSION_TYPE` missing or not `wayland` (exit code 6, never a cross-protocol fallback; an
+`x11` session is rejected by name with the same exit code).
+Every error carries the context that made it fail (the `XDG_SESSION_TYPE` value,
 the window id and rectangle, the bus name) so the stderr line is actionable without a repro.
 
 ## Testing seams
 
-- X11: integration tests run under **Xvfb**; a tiny EWMH fake (xdotool/xprop from CI)
-  sets `_NET_WORKAREA`, `_NET_ACTIVE_WINDOW`, `_NET_FRAME_EXTENTS`,
-  `_NET_LIST_OF_MONITORS`. RANDR tests use a real Xvfb screen config (`-screen 0 1920x1080`).
 - Wayland: no headless mutter in CI → unit tests for the D-Bus marshalling layer only;
   the live matrix is manual (see README testing strategy).

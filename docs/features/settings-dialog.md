@@ -54,7 +54,7 @@ Behavior:
 ## Testing
 
 GUI: no automated UI tests in v1 (Cypress-level tooling for GTK4 is not a dependency
-we take on). Manual matrix per M4: X11 + Wayland × x64 + arm64 × fresh profile.
+we take on). Manual matrix per M4: Wayland × x64 + arm64 × fresh profile.
 The accelerator→GSettings-write path **is** unit-tested (it's just the KeybindingManager).
 
 ## M0 spike result — **Pass**

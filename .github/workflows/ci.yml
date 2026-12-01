@@ -58,15 +58,9 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
           restore-keys: nuget-${{ runner.os }}-
-      - name: install Xvfb and X11 CLI tools
-        run: |
-          sudo apt-get update
-          # xwininfo (the geometry oracle) ships in x11-utils on Ubuntu 24.04, not in
-          # x11-xserver-utils (which only carries xrandr).
-          sudo apt-get install -y --no-install-recommends xvfb x11-xserver-utils x11-utils xdotool
-      # Unit tests need no display; the Tiler.X11.Tests integration project needs one.
-      - name: test (unit + Xvfb integration)
-        run: xvfb-run -a dotnet test
+      # Unit tests need no display: the Wayland helper path is covered against a fake bus.
+      - name: test (unit)
+        run: dotnet test
 
   aot:
     name: aot (${{ matrix.rid }})
@@ -91,46 +85,36 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ matrix.rid }}-${{ hashFiles('**/*.csproj', 'global.json') }}
           restore-keys: nuget-${{ runner.os }}-${{ matrix.rid }}-
-      - name: install Xvfb
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb x11-xserver-utils
       - name: publish (${{ matrix.rid }})
         run: dotnet publish src/Tiler/Tiler.csproj -c Release -r ${{ matrix.rid }} -o out
-      - name: smoke test under Xvfb
+      - name: smoke test
         run: |
           set -euo pipefail
           file out/tiler
-          xvfb-run -a ./out/tiler --version
-      # The startup path budget from docs/features/cli.md. `tiler full` on a bare Xvfb exits 2
-      # (no focused window) after session detection and the monitor read: that is a completed
-      # startup sample. The interim probe stays until TL-206 ships `tiler doctor`.
+          ./out/tiler --version
+      # The startup path budget from docs/features/cli.md. With XDG_SESSION_TYPE=wayland and
+      # no session bus, `tiler full` exits 3 (helper not active) after session detection and
+      # the D-Bus attempt: that is a completed startup sample.
       - name: startup budget (p95 < 150 ms)
         if: matrix.rid == 'linux-x64'
         run: |
           set -euo pipefail
-          Xvfb :90 -screen 0 1280x1024x24 -nolisten tcp -ac &
-          xvfb=$!
-          trap 'kill "$xvfb" 2>/dev/null || true' EXIT
-          for _ in $(seq 100); do
-            if [ -S /tmp/.X11-unix/X90 ]; then break; fi
-            sleep 0.1
-          done
-          export XDG_SESSION_TYPE=x11 DISPLAY=:90
+          export XDG_SESSION_TYPE=wayland
+          unset DBUS_SESSION_BUS_ADDRESS || true
           samples=()
           for _ in $(seq "$STARTUP_SAMPLES"); do
             start=$(date +%s%N)
             status=0
             ./out/tiler full || status=$?
             samples+=($(( ($(date +%s%N) - start) / 1000000 )))
-            if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
-              echo "::error title=startup budget::tiler full exited $status on the probe display"
+            if [ "$status" -ne 0 ] && [ "$status" -ne 2 ] && [ "$status" -ne 3 ]; then
+              echo "::error title=startup budget::tiler full exited $status"
               exit 1
             fi
           done
           p95=$(printf '%s\n' "${samples[@]}" | sort -n | awk '{ sample[NR] = $1 } END { print sample[int((NR * 95 + 99) / 100)] }')
           {
-            echo "### Startup budget (AOT binary, bare Xvfb)"
+            echo "### Startup budget (AOT binary, no session bus)"
             echo ""
             echo "| samples | p95 | budget |"
             echo "|---|---|---|"

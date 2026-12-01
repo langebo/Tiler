@@ -20,24 +20,29 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
 
     public void Dispose() => Directory.Delete(_dataHome, recursive: true);
 
-    [Fact]
-    public async Task AllGreenX11_ExitsZeroWithSessionBackendAndMonitorRows()
+    [DbusFact]
+    public async Task AllGreenWayland_ExitsZeroWithSessionBackendMonitorAndHelperRows()
     {
-        var (exitCode, report) = await RunAsync("x11", busAddress: null, BackendWith(ONE_MONITOR));
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        await using var helper = await StubHelper.StartAsync(bus.Address);
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("ok   session x11", report);
+        Assert.Contains("ok   session wayland", report);
         Assert.Contains("ok   backend fake (fake)", report);
         Assert.Contains("ok   monitor eDP-1 1920x1080 at 0,0 work 1920x1048 at 0,32", report);
         Assert.DoesNotContain("red  ", report);
     }
 
     [Fact]
-    public async Task PlaceholderRows_PrintTheFixedTextAndCountGreen()
+    public async Task PlaceholderRows_PrintTheFixedText()
     {
-        var (exitCode, report) = await RunAsync("x11", busAddress: null, BackendWith(ONE_MONITOR));
+        // Placeholders print green regardless of the rest of the report, so a session with no bus
+        // (one red helper row) is enough to pin their fixed text.
+        var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR));
 
-        Assert.Equal(0, exitCode);
         foreach (var subsystem in new[] { "config schema", "keybindings", "install channel" })
         {
             Assert.Contains($"ok   {subsystem}: not checked — ships with a later release", report);
@@ -51,7 +56,7 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
 
         Assert.Equal(7, exitCode);
         Assert.StartsWith("red  session unknown", report);
-        Assert.Contains("  → your desktop session did not report x11 or wayland", report);
+        Assert.Contains("  → your desktop session did not report wayland", report);
         Assert.DoesNotContain("backend", report);
     }
 
@@ -59,20 +64,20 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     public async Task UnreachableBackend_RedBackendRowNamesTheRemediationAndSkipsTheMonitors()
     {
         var backend = BackendWith(ONE_MONITOR);
-        backend.Health = new HealthStatus(false, "no $DISPLAY");
+        backend.Health = new HealthStatus(false, "helper bus unreachable");
 
-        var (exitCode, report) = await RunAsync("x11", busAddress: null, backend);
+        var (exitCode, report) = await RunAsync("wayland", busAddress: null, backend);
 
         Assert.Equal(7, exitCode);
-        Assert.Contains("red  backend fake: no $DISPLAY", report);
-        Assert.Contains("  → run tiler inside an X11 session with $DISPLAY set", report);
+        Assert.Contains("red  backend fake: helper bus unreachable", report);
+        Assert.Contains("  → run `tiler install-helper`", report);
         Assert.DoesNotContain("monitor ", report);
     }
 
     [Fact]
     public async Task NoMonitorsReported_IsARedRow()
     {
-        var (exitCode, report) = await RunAsync("x11", busAddress: null, BackendWith());
+        var (exitCode, report) = await RunAsync("wayland", busAddress: null, BackendWith());
 
         Assert.Equal(7, exitCode);
         Assert.Contains("red  monitors: none reported", report);
@@ -82,9 +87,9 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     public async Task EveryLineStartsWithAVerdictWordOrIsAnIndentedRemediation()
     {
         var backend = BackendWith();
-        backend.Health = new HealthStatus(false, "no $DISPLAY");
+        backend.Health = new HealthStatus(false, "helper bus unreachable");
 
-        var (_, report) = await RunAsync("x11", busAddress: null, backend);
+        var (_, report) = await RunAsync("wayland", busAddress: null, backend);
 
         Assert.All(report.Split('\n', StringSplitOptions.RemoveEmptyEntries), line => Assert.True(
             line.StartsWith("ok   ", StringComparison.Ordinal)
@@ -96,8 +101,8 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     [Fact]
     public async Task TwoRunsProduceIdenticalOutput()
     {
-        var (_, first) = await RunAsync("x11", busAddress: null, BackendWith(ONE_MONITOR));
-        var (_, second) = await RunAsync("x11", busAddress: null, BackendWith(ONE_MONITOR));
+        var (_, first) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR));
+        var (_, second) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR));
 
         Assert.Equal(first, second);
     }
@@ -236,10 +241,10 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     private void InstallHelperDirectory() =>
         Directory.CreateDirectory(Path.Combine(_dataHome, "gnome-shell", "extensions", ShellExtensionsProbe.EXTENSION_ID));
 
-    // One fake stands in for both protocols: these tests are about the report, not the backend.
+    // A fake stands in for the backend: these tests are about the report, not the backend.
     private Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
         IWindowBackend backend) => RunAsync(sessionType, busAddress,
-        new BackendFactory(x11: () => backend, wayland: () => backend));
+        new BackendFactory(wayland: () => backend));
 
     private async Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
         BackendFactory backends)

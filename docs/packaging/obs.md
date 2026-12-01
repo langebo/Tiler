@@ -25,8 +25,7 @@ install the .NET AOT toolchain in build roots — possible but heavy). So:
 - Actions produces a deterministic `tiler-X.Y.Z.tar.gz`: AOT binaries (linux-x64,
   linux-arm64 in separate subpackages or arch: noarch + per-arch binary blobs),
   schema XML, extension tarball, spec file template.
-- spec: `%install` places prebuilt AOT binaries; `Requires: libX11, libXrandr`
-  (runtime P/Invoke deps), `Recommends: tiler-helper, dconf, gnome-settings-daemon, gtk4`
+- spec: `%install` places prebuilt AOT binaries; `Recommends: tiler-helper, dconf, gnome-settings-daemon, gtk4`
   — gtk4 only for the settings dialog, which needs the system library; the CLI never loads it.
   `%post`: `glib-compile-schemas`. `%files` minimal. No build-time .NET in OBS at all.
 - **Constraint to document in the spec header:** binaries are prebuilt upstream (OBS
@@ -42,7 +41,7 @@ Failed target build blocks the release (green policy).
 ## Acceptance
 
 - `zypper in tiler` (TW) and `dnf install tiler` (Fedora current): `tiler doctor`
-  green on both Wayland and X11 sessions; `tiler left-half` works immediately;
+  green on a Wayland session; `tiler left-half` works immediately;
   helper available via `tiler-helper` + consent flow.
 - Uninstall removes schema entries from `custom-keybindings` template match only
   (postunscript runs the removal path of KeybindingManager — verify it degrades safely

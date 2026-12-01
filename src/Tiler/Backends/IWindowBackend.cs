@@ -11,6 +11,6 @@ public interface IWindowBackend
     // Focused window; includes monitor id + client (unframed) geometry
     Task<FocusResult?> GetFocusedWindowAsync();   // null → no focusable window
     Task ApplyRectangleAsync(ulong windowId, TileRect rect);  // absolute coords, client area
-    string Name { get; }  // "x11" | "wayland"
+    string Name { get; }  // "wayland"
     Task<HealthStatus> CheckAsync();  // for `tiler doctor`
 }
