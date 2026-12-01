@@ -61,7 +61,7 @@ export default class Extension {
     List() {
         const windows = global.get_window_actors().map(actor => {
             const win = actor.meta_window;
-            const client = win.get_client_rect();
+            const client = win.get_client_content_rect();
             return {
                 id: win.get_id(),
                 title: win.get_title() ?? '',
@@ -86,6 +86,9 @@ export default class Extension {
 
     GetMonitors() {
         const workspace = global.workspace_manager.get_active_workspace();
+        // Meta.Display.get_monitor() is gone in mutter 51; the output connectors come from the
+        // monitor manager, in the same order as the display's logical monitors.
+        const outputs = global.backend.get_monitor_manager().get_monitors();
         const monitors = [];
         for (let i = 0; i < global.display.get_n_monitors(); i++) {
             const geometry = global.display.get_monitor_geometry(i);
@@ -101,7 +104,7 @@ export default class Extension {
                 workW: work.width,
                 workH: work.height,
                 // No window to ask for a name; the output connector is the closest stable label.
-                name: global.display.get_monitor(i)?.get_connector?.() ?? '',
+                name: outputs[i]?.get_connector() ?? '',
             });
         }
         return JSON.stringify(monitors);
@@ -111,7 +114,7 @@ export default class Extension {
         const win = this._window_by_id(winid);
         if (!win) {
             // The window can close between `tiler` listing it and asking us to move it.
-            global.log(`tiler: MoveResize ignored, window ${winid} is gone`);
+            console.log(`tiler: MoveResize ignored, window ${winid} is gone`);
             return;
         }
         // move_resize_frame is a no-op on a maximized window; unmaximize(3) clears both axes.
@@ -120,7 +123,7 @@ export default class Extension {
         // The rectangle arrives in client-area root coords (what List reports); the mutter call
         // wants the frame, so re-add the frame margins measured from the live geometry.
         const frame = win.get_frame_rect();
-        const client = win.get_client_rect();
+        const client = win.get_client_content_rect();
         win.move_resize_frame(1,
             x - (client.x - frame.x),
             y - (client.y - frame.y),
