@@ -35,11 +35,12 @@ public interface IConfig {
 }
 ```
 
-- Implementation uses `Gir.GLib.Settings` (community GLib bindings — same package family
-  as the GTK4 bindings, so one dependency serves both config and GUI). Fallback if the
-  GLib binding proves AOT-unfriendly in the M0 spike: direct D-Bus calls to
-  `org.gnome.desktop.SettingsWritable`/dconf (small, still AOT-safe). Decision is forced
-  by spike result, documented in [docs/README.md](../README.md) (decisions table).
+- Implementation uses `Gio.Settings` from `GirCore.Gio-2.0` 0.8.1 (community GLib-family
+  bindings — same package family as the GTK4 bindings, so one dependency serves both
+  config and GUI). Confirmed at TL-401 implementation: AOT publish clean on linux-x64
+  (linux-arm64 via CI), missing-schema detection via `SettingsSchemaSource.Lookup`.
+  Original fallback (direct D-Bus calls to `org.gnome.desktop.SettingsWritable`/dconf)
+  stays unused. Decision recorded in [docs/README.md](../README.md) (decisions table).
 - `wm.keybindings` (the GNOME desktop schema) is accessed the same way but treated as a
   separate, external schema — only via `KeybindingManager`.
 

@@ -17,11 +17,12 @@ One entry per position: `tiler-<position-lowercase>` (e.g. `tiler-lefthalf`).
 
 | Position | Default | Position | Default |
 |---|---|---|---|
-| Full | `<Super>Return` | RightThird | — |
-| LeftHalf | `<Super>Left` | LeftTwoThirds | `<Super><Ctrl>Left` |
+| Full | `<Super>Return` | MiddleThird | `''` |
+| LeftHalf | `<Super>Left` | RightThird | `<Super>3` |
+| MiddleHalf | `''` | LeftTwoThirds | `<Super><Ctrl>Left` |
 | RightHalf | `<Super>Right` | RightTwoThirds | `<Super><Ctrl>Right` |
 | LeftThird | `<Super>1` | LeftQuarter | `<Super><Alt>Left` |
-| RightThird | `<Super>3` | RightQuarter | `<Super><Alt>Right` |
+| RightQuarter | `<Super><Alt>Right` | | |
 
 Defaults are **suggestions, not claims**: on first registration the app checks whether
 the binding is already used by another entry (built-in or other custom); conflicts are

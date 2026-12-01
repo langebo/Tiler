@@ -10,10 +10,18 @@
     <PackageReference Include="CommandLineParser" Version="2.9.1" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
     <PackageReference Include="Tmds.DBus.SourceGenerator" Version="0.0.19" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- GSettings lives in Gio (`Gio.Settings`); same GirCore family and version as the TL-104
+         GTK spike (docs/README.md decision table). -->
+    <PackageReference Include="GirCore.Gio-2.0" Version="0.8.1" />
   </ItemGroup>
 
   <ItemGroup>
     <AdditionalFiles Include="Dbus/Tiler.xml" DBusGeneratorMode="Proxy" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Ships next to the binary (flat); packaging copies it into glib-2.0/schemas and compiles it. -->
+    <None Include="Config/dev.blange.tiler.gschema.xml" Link="dev.blange.tiler.gschema.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
