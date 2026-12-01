@@ -39,18 +39,26 @@ public static class PositionParser
 
     public static IReadOnlyList<string> KebabNames { get; } = Names.Select(entry => entry.Kebab).ToArray();
 
-    public static Position Parse(string token)
+    /// <summary>The CLI spelling; the GSettings keys and the enabled-positions list reuse it.</summary>
+    public static string KebabName(Position position) => Names.Single(entry => entry.Position == position).Kebab;
+
+    public static Position Parse(string token) =>
+        TryParse(token, out var position) ? position : throw new BadUsage($"unknown position \"{token}\"", KebabNames);
+
+    public static bool TryParse(string token, out Position position)
     {
         var normalized = Normalize(token);
-        foreach (var (position, kebab) in Names)
+        foreach (var (candidate, kebab) in Names)
         {
             if (Normalize(kebab) == normalized)
             {
-                return position;
+                position = candidate;
+                return true;
             }
         }
 
-        throw new BadUsage($"unknown position \"{token}\"", KebabNames);
+        position = default;
+        return false;
     }
 
     // "left-half", "LEFT_HALF" and "LeftHalf" are the same token.

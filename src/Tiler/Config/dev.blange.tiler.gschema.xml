@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The v1 schema from docs/features/settings-config.md. Additive-stable: keys are only ever
+  added, never retyped. Installed to /usr/share/glib-2.0/schemas (system) or compiled into the
+  Flatpak bundle; user data is ordinary dconf under /dev/blange/tiler/.
+-->
+<schemalist>
+  <schema id="dev.blange.tiler" path="/dev/blange/tiler/">
+    <key name="enabled-positions" type="as">
+      <default>['full', 'left-half', 'middle-half', 'right-half', 'left-third', 'middle-third', 'right-third', 'left-two-thirds', 'right-two-thirds', 'left-quarter', 'right-quarter']</default>
+      <summary>Positions whose shortcuts are registered</summary>
+    </key>
+
+    <key name="keybinding-full" type="s">
+      <default>'&lt;Super&gt;Return'</default>
+      <summary>Accelerator for the full-screen position</summary>
+    </key>
+    <key name="keybinding-left-half" type="s">
+      <default>'&lt;Super&gt;Left'</default>
+      <summary>Accelerator for the left-half position</summary>
+    </key>
+    <key name="keybinding-middle-half" type="s">
+      <default>''</default>
+      <summary>Accelerator for the middle-half position (empty: unbound)</summary>
+    </key>
+    <key name="keybinding-right-half" type="s">
+      <default>'&lt;Super&gt;Right'</default>
+      <summary>Accelerator for the right-half position</summary>
+    </key>
+    <key name="keybinding-left-third" type="s">
+      <default>'&lt;Super&gt;1'</default>
+      <summary>Accelerator for the left-third position</summary>
+    </key>
+    <key name="keybinding-middle-third" type="s">
+      <default>''</default>
+      <summary>Accelerator for the middle-third position (empty: unbound)</summary>
+    </key>
+    <key name="keybinding-right-third" type="s">
+      <default>'&lt;Super&gt;3'</default>
+      <summary>Accelerator for the right-third position</summary>
+    </key>
+    <key name="keybinding-left-two-thirds" type="s">
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;Left'</default>
+      <summary>Accelerator for the left-two-thirds position</summary>
+    </key>
+    <key name="keybinding-right-two-thirds" type="s">
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;Right'</default>
+      <summary>Accelerator for the right-two-thirds position</summary>
+    </key>
+    <key name="keybinding-left-quarter" type="s">
+      <default>'&lt;Super&gt;&lt;Alt&gt;Left'</default>
+      <summary>Accelerator for the left-quarter position</summary>
+    </key>
+    <key name="keybinding-right-quarter" type="s">
+      <default>'&lt;Super&gt;&lt;Alt&gt;Right'</default>
+      <summary>Accelerator for the right-quarter position</summary>
+    </key>
+
+    <key name="helper-consent-given" type="b">
+      <default>false</default>
+      <summary>Wayland helper auto-install accepted</summary>
+    </key>
+    <key name="helper-uuid" type="s">
+      <default>'tiler@blange.dev'</default>
+      <summary>Installed helper version stamp</summary>
+    </key>
+    <key name="log-level" type="s">
+      <default>'warn'</default>
+      <summary>stderr logging verbosity: fatal, error, warn, info or debug</summary>
+    </key>
+  </schema>
+</schemalist>
