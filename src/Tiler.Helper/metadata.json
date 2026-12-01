@@ -1,0 +1,7 @@
+{
+  "uuid": "tiler@blange.dev",
+  "name": "Tiler",
+  "description": "Tiles the focused window on request over D-Bus (dev.blange.Tiler). Moves and resizes windows; runs no user input, no network, no shell commands.",
+  "shell-version": ["49", "50", "51"],
+  "version": 1
+}

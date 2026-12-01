@@ -17,7 +17,7 @@ is no longer required; a fresh GNOME install needs nothing but `tiler`).
 | `List` | → `s` (JSON) | all windows: `{id, title, focused, monitor, x, y, width, height}` (client coords) |
 | `GetFocused` | → `(u s)` | focused window id + title, `(0,"")` if none |
 | `GetMonitors` | → `s` (JSON) | `{id, x, y, width, height, workX, workY, workW, workH, name}` |
-| `MoveResize` | `(u i i u u)` | id, x, y, w, h — mutter `move_resize_frame(user_op, root_x_nw, root_y_nw, w, h)` on the window, work-area absolute. It takes root-NW **frame** coordinates, so the extension converts the client-area rectangle with `get_frame_rect`/`get_client_rect` first |
+| `MoveResize` | `(u i i u u)` | id, x, y, w, h — mutter `move_resize_frame(user_op, root_x_nw, root_y_nw, w, h)` on the window, work-area absolute. It takes root-NW **frame** coordinates, so the extension converts the client-area rectangle with `get_frame_rect`/`get_client_content_rect` first |
 | `Version` | → `s` | extension/app compat version (semver) |
 
 JSON over D-Bus (as today's Window-Calls integration does) is deliberate: it keeps the

@@ -7,8 +7,8 @@ extension can be dropped?
 Deliberately **not** in `Tiler.sln`: TL-301 authors the shipping `src/Tiler.Helper/` extension
 and the `WaylandBackend` from what this proves. Nothing in the shipping build depends on it.
 
-- `extension/` — `metadata.json` + ESM `extension.js` exporting `dev.blange.Tiler` on
-  `/dev/blange/Tiler` with `GetFocused`, `GetWorkarea`, `MoveResize`.
+- `extension/` — gone: TL-301 replaced it with the shipping `src/Tiler.Helper/`, which exports
+  the full interface (`List`, `GetFocused`, `GetMonitors`, `MoveResize`, `Version`).
 - `driver/` — C# console app using the same `Tmds.DBus.SourceGenerator` proxy pattern as
   `src/Tiler/Dbus/Windows.xml`; tiles the focused window to the left half.
 
@@ -27,7 +27,7 @@ gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/
 
 # 1. Install the extension into the user profile.
 mkdir -p ~/.local/share/gnome-shell/extensions/tiler@blange.dev
-cp extension/extension.js extension/metadata.json \
+cp src/Tiler.Helper/extension.js src/Tiler.Helper/metadata.json \
   ~/.local/share/gnome-shell/extensions/tiler@blange.dev/
 
 # 2. Enable it. The running shell only knows the extensions it scanned at startup, so right
