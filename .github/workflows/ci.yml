@@ -45,12 +45,13 @@ jobs:
       - name: build (linux-arm64)
         run: dotnet build src/Tiler/Tiler.csproj -r linux-arm64
       # docs/features/wayland-helper.md: the extension is the whole Wayland surface, so it has to
-      # stay small and syntactically valid; node unit tests land with TL-302.
-      - name: helper extension (syntax + line budget)
+      # stay small and syntactically valid, and its D-Bus handlers run under plain node.
+      - name: helper extension (syntax + line budget + unit tests)
         run: |
           set -euo pipefail
           node --input-type=module --check < src/Tiler.Helper/extension.js
           test "$(wc -l < src/Tiler.Helper/extension.js)" -le 300
+          node --test src/Tiler.Helper/tests/*.test.mjs
 
   test:
     name: test

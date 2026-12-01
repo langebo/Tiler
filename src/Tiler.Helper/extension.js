@@ -113,9 +113,10 @@ export default class Extension {
     MoveResize(winid, x, y, width, height) {
         const win = this._window_by_id(winid);
         if (!win) {
-            // The window can close between `tiler` listing it and asking us to move it.
-            console.log(`tiler: MoveResize ignored, window ${winid} is gone`);
-            return;
+            // The window can close between `tiler` listing it and asking us to move it; the
+            // throw is the D-Bus error reply WaylandBackend turns into ApplyFailed.
+            throw Gio.DBusError.new_for_dbus_error('dev.blange.Tiler.Error.UnknownWindow',
+                `window ${winid} is gone`);
         }
         // move_resize_frame is a no-op on a maximized window; unmaximize(3) clears both axes.
         if (win.maximized_horizontally || win.maximized_vertically)
