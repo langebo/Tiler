@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The window under test in MatrixScriptTests: the stubs answer for its geometry, so this only has
+# to stay alive for the length of a run.
+exec sleep 30

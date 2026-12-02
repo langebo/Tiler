@@ -1,0 +1,60 @@
+name: Matrix reminder
+
+# TL-304: the next GNOME release has to trigger a compatibility matrix run, not a memory. A
+# monthly cron checks the announced stable dates below against packaging/gnome-matrix.md: once a
+# release is due and the table has no row for it, an issue carrying the run checklist is opened.
+# Scheduled workflows only fire on the default branch, so `workflow_dispatch` exists to smoke-test
+# the same path from a feature branch before merging.
+
+on:
+  schedule:
+    # Monthly: a release date that slips by a few weeks does not need a daily check.
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  reminder:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: open an issue for every due GNOME release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # Announced GNOME stable dates, six-month cadence (March and September). Extend this
+          # list when the release team announces the next cycle: a release is due once today
+          # reaches its date and the matrix table still has no row for it.
+          releases=(
+            "52:2027-03-17"
+            "53:2027-09-15"
+          )
+
+          today=$(date -u +%Y-%m-%d)
+          for entry in "${releases[@]}"; do
+            release=${entry%%:*}
+            due=${entry#*:}
+            if [[ "$today" < "$due" ]]; then
+              continue
+            fi
+            if grep -q "^| GNOME $release |" packaging/gnome-matrix.md; then
+              continue
+            fi
+
+            title="GNOME $release matrix run due"
+            # Idempotent across months: an issue already open for this release is the reminder.
+            if gh issue list --state open --limit 100 --json title \
+              --jq '.[].title' | grep -Fxq "$title"; then
+              continue
+            fi
+
+            # The template file is the single copy of the checklist; its front matter is part of
+            # the body here, which is a small price for not maintaining the steps twice.
+            gh issue create --title "$title" \
+              --body-file .github/ISSUE_TEMPLATE/gnome-matrix.md
+          done
