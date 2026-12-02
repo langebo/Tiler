@@ -20,7 +20,7 @@ after reading the run's JSON.
 
 | GNOME | Arch | Result | Date | Workaround | Evidence |
 |---|---|---|---|---|---|
-| GNOME 51 | x64 | not run | | | |
+| GNOME 51 | x64 | passed | 2026-12-02 | — | `packaging/matrix-results/2026-12-02-51-x64.json` |
 | GNOME 51 | arm64 | no hardware | | | |
 | GNOME 50 | x64 | not run | | | |
 | GNOME 50 | arm64 | no hardware | | | |
