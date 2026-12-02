@@ -184,6 +184,21 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         Assert.Contains("  → run `gnome-extensions enable tiler@blange.dev`, then log out and back in", report);
     }
 
+    /// <summary>GNOME 51's extensions manager reports `state` as a JS number, i.e. a double variant.</summary>
+    [DbusFact]
+    public async Task HelperDisabledAsGNOME51Double_RedLineWithEnableRemediation()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        manager.State = 2.0;
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  helper installed but disabled", report);
+        Assert.Contains("  → run `gnome-extensions enable tiler@blange.dev`, then log out and back in", report);
+    }
+
     [DbusFact]
     public async Task HelperEnabledButNotActive_RedLineWithRemediation()
     {
