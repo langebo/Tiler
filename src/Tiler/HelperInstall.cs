@@ -162,7 +162,7 @@ internal static class HelperInstall
         Extract(seams.DataHome);
 
         // Step 5: the GSettings entry is load-bearing, the manager call is best-effort.
-        if (!SetEnabledExtension(seams, enabled: true))
+        if (!SetEnabledExtension(seams.Shell.Value, enabled: true))
         {
             seams.Error.WriteLine($"tiler: {ENABLE_FAILED}");
             return 3;
@@ -191,7 +191,7 @@ internal static class HelperInstall
             Directory.Delete(directory, recursive: true);
         }
 
-        if (!SetEnabledExtension(seams, enabled: false))
+        if (!SetEnabledExtension(seams.Shell.Value, enabled: false))
         {
             seams.Error.WriteLine($"tiler: {DISABLE_FAILED}");
             return 3;
@@ -236,9 +236,9 @@ internal static class HelperInstall
     /// a hard failure (wayland-helper.md step 5); foreign entries keep their order and the uuid is
     /// never listed twice.
     /// </summary>
-    private static bool SetEnabledExtension(HelperInstallSeams seams, bool enabled)
+    internal static bool SetEnabledExtension(IGSettings shell, bool enabled)
     {
-        if (seams.Shell.Value is not { SchemaInstalled: true } shell)
+        if (shell is not { SchemaInstalled: true })
         {
             return false;
         }
@@ -262,7 +262,8 @@ internal static class HelperInstall
     internal static string ExtensionDirectory(string dataHome) =>
         Path.Combine(dataHome, "gnome-shell", "extensions", ShellExtensionsProbe.EXTENSION_ID);
 
-    private static void Extract(string dataHome)
+    /// <summary>Shared with <see cref="HelperUpgrade"/>: an upgrade is this same overwrite.</summary>
+    internal static void Extract(string dataHome)
     {
         var directory = ExtensionDirectory(dataHome);
         if (Directory.Exists(directory))

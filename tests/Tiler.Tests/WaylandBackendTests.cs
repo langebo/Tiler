@@ -96,16 +96,19 @@ public sealed class WaylandBackendTests(HelperBusFixture bus)
         Assert.True(p95 < 150, $"helper-absent p95 was {p95:F1} ms, budget 150 ms");
     }
 
+    /// <summary>
+    /// A stale helper still tiles: the backend only knows the wire. The mismatch warning moved to
+    /// <see cref="HelperUpgrade"/> (see HelperUpgradeTests), which is the one place that also knows
+    /// whether consent allows a re-extract.
+    /// </summary>
     [DbusFact]
-    public async Task StaleVersion_WarnsButStillTiles()
+    public async Task StaleVersion_StillTilesWithoutReporting()
     {
         await using var stub = await StubHelper.StartAsync(bus.Address);
         stub.Version = "0.9.0";
-        var diagnostics = new StringWriter();
 
-        await new WaylandBackend(bus.Address, diagnostics).ApplyRectangleAsync(42, new TileRect(0, 32, 960, 1168));
+        await new WaylandBackend(bus.Address).ApplyRectangleAsync(42, new TileRect(0, 32, 960, 1168));
 
-        Assert.Contains("helper version 0.9.0, expected 1.0.0", diagnostics.ToString());
         Assert.Equal((42u, 0, 32, 960u, 1168u), Assert.Single(stub.Applied));
     }
 }
