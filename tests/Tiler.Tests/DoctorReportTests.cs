@@ -175,7 +175,7 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     {
         InstallHelperDirectory();
         await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
-        manager.State = 2;
+        manager.State = 2u;
 
         var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
 
