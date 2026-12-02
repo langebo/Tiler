@@ -227,6 +227,26 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         Assert.Contains("  → run `tiler install-helper`", report);
     }
 
+    /// <summary>
+    /// The downgraded-app case: doctor names the direction, because the remediation is the other
+    /// one (update tiler) and nothing may be re-installed over the newer helper.
+    /// </summary>
+    [DbusFact]
+    public async Task HelperNewerVersion_RedLineSaysToUpdateTiler()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        await using var helper = await StubHelper.StartAsync(bus.Address);
+        helper.Version = "2.0.0";
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(ONE_MONITOR));
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  helper 2.0.0 is newer than tiler 1.0.0", report);
+        Assert.Contains("  → update tiler; the helper was left untouched", report);
+        Assert.DoesNotContain("run `tiler install-helper`", report);
+    }
+
     [DbusFact]
     public async Task HelperRunningAtTheCompatVersion_IsGreen()
     {

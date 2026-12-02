@@ -19,6 +19,7 @@ internal static class Doctor
 {
     private const string NOT_YET = "not checked — ships with a later release";
     private const string INSTALL_HELPER = "run `tiler install-helper`; after install a shell restart may be required";
+    private const string UPDATE_TILER = "update tiler; the helper was left untouched";
     private const string ENABLE_HELPER = "run `gnome-extensions enable tiler@blange.dev`, then log out and back in";
     private const string INSTALL_SCHEMA =
         "install the GSettings schema: copy dev.blange.tiler.gschema.xml to /usr/share/glib-2.0/schemas, then run `glib-compile-schemas /usr/share/glib-2.0/schemas`";
@@ -38,11 +39,10 @@ internal static class Doctor
 
     /// <summary>
     /// The production wiring, shared with the tests so they pin doctor's own backend rather than a
-    /// stand-in. The helper's version-mismatch warning goes nowhere: the stale-version row already
-    /// says it, and cli.md keeps doctor's stderr empty.
+    /// stand-in.
     /// </summary>
     internal static BackendFactory DefaultBackends(string? busAddress) => new(
-        wayland: () => new WaylandBackend(busAddress, diagnostics: TextWriter.Null));
+        wayland: () => new WaylandBackend(busAddress));
 
     /// <param name="shellBusName">See <see cref="ShellExtensionsProbe.ProbeAsync"/>: a wire-test seam.</param>
     internal static async Task<int> RunAsync(BackendFactory backends, string? sessionType,
@@ -109,6 +109,11 @@ internal static class Doctor
             "log out and back in so the shell loads the extension"),
         HelperState.Running when report.Version == WaylandBackend.HELPER_COMPAT_VERSION =>
             new(true, $"helper {report.Version}"),
+        // Both directions matter: an older helper is re-installed, a newer one means this tiler is
+        // the stale half and must not touch it.
+        HelperState.Running when report.Version is { } version
+            && HelperUpgrade.Compare(version, WaylandBackend.HELPER_COMPAT_VERSION) is VersionDirection.Newer =>
+            new(false, $"helper {version} is newer than tiler {WaylandBackend.HELPER_COMPAT_VERSION}", UPDATE_TILER),
         HelperState.Running => new(false,
             $"helper {report.Version}, expected {WaylandBackend.HELPER_COMPAT_VERSION}", INSTALL_HELPER),
         _ => new(false, "helper installed; extension state unknown", INSTALL_HELPER),
