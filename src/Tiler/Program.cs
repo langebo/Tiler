@@ -57,6 +57,9 @@ internal class Program
             var backend = new BackendFactory(
                 wayland: () => new WaylandBackend()).Create(sessionType);
 
+            // The one setup step: every invocation (re)creates the shortcuts it finds missing.
+            FirstRun.RegisterKeybindings();
+
             // A helper older than the embedded one replaces itself here, silently once consent
             // exists; the backend no longer compares versions, so this is the only such check.
             await HelperUpgrade.RunAsync(options.Verbose).ConfigureAwait(false);

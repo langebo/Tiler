@@ -18,7 +18,10 @@ internal sealed class FakeKeybindingStore : IKeybindingStore
 
     public Dictionary<string, string[]> BuiltIns { get; } = [];
 
-    public string[] GetCustomPaths() => [.. Paths];
+    /// <summary>Thrown out of <see cref="GetCustomPaths"/>, i.e. a dconf this process cannot read.</summary>
+    public Exception? Failure { get; set; }
+
+    public string[] GetCustomPaths() => Failure is { } failure ? throw failure : [.. Paths];
 
     public void SetCustomPaths(string[] paths)
     {
