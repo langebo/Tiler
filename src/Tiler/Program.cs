@@ -19,6 +19,14 @@ internal class Program
             return;
         }
 
+        // The two keybinding flags are only reachable through `doctor`, so `tiler --install-keybindings`
+        // keeps falling through to the parser's single error line.
+        if (args is ["doctor", "--install-keybindings"] or ["doctor", "--remove-keybindings"])
+        {
+            Environment.ExitCode = KeybindingCommand.Run(remove: args[1] == "--remove-keybindings");
+            return;
+        }
+
         if (args is ["install-helper", ..])
         {
             Environment.ExitCode = await HelperInstall.RunAsync(args[1..]).ConfigureAwait(false);

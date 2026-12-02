@@ -18,7 +18,7 @@
 ├──────────────────────────────────────────────────────────────────┤
 │ Cross-cutting                                                   │
 │   Config (GSettings dev.blange.tiler) · KeybindingManager       │
-│   (GSettings wm.keybindings) · Environment detection            │
+│   (GSettings media-keys)     · Environment detection            │
 │   (XDG_SESSION_TYPE) · Logging (stderr, --verbose)              │
 └──────────────────────────────────────────────────────────────────┘
 ```

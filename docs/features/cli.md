@@ -9,7 +9,7 @@ fast, stateless, single-invocation tool.
 tiler <position> [options]
 tiler gui [options]
 tiler install-helper [--yes | --remove]
-tiler doctor
+tiler doctor [--install-keybindings | --remove-keybindings]
 ```
 
 `<position>`: one of the 11 names in features/window-positions.md (case-insensitive).
@@ -22,6 +22,8 @@ tiler doctor
 | `--dry-run` | position | resolve and log the target rect, apply no window move (the helper-upgrade check on the start path still runs) |
 | `--yes` | install-helper | skip the consent question (unattended installs) |
 | `--remove` | install-helper | uninstall: remove the extension and its `enabled-extensions` entry, keep the consent record |
+| `--install-keybindings` | doctor | register the position shortcuts as GNOME custom shortcuts (idempotent; a default already in use is skipped, never stolen) |
+| `--remove-keybindings` | doctor | remove only what tiler registered, matched on its own path and command template |
 | `--gui` | — | alias for `tiler gui` |
 
 Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>`
@@ -52,7 +54,9 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 - **Environment dependence:** the *keybinding command string* written by the app differs
   per install channel (system: `tiler left-half`; Flatpak:
   `flatpak run dev.blange.tiler left-half`). The CLI itself is channel-agnostic; only the
-  registered command differs (see packaging/flatpak.md).
+  registered command differs (see packaging/flatpak.md). The keybinding manager takes that
+  string from its command provider, so a channel change is repaired by re-running
+  `tiler doctor --install-keybindings` — the user's own `binding` is left alone.
 - **Concurrent invocations:** none needed — each process re-reads state; a race between
   two rapid commands resolves to last-write-wins in the compositor. No locks in v1.
 
@@ -68,3 +72,10 @@ first, so `tiler doctor > report.txt` captures it; stderr stays empty. Exit 0 wh
 every row is ok, 7 when any row is red. Rows for subsystems that have not shipped yet
 (config schema, keybindings, install channel) print a fixed green "not checked — ships
 with a later release" placeholder until their checks exist.
+
+`--install-keybindings` and `--remove-keybindings` are the opt-in keybinding lifecycle
+(features/keybindings.md): install prints `created N`, `repaired N` and one `skipped
+<position> <binding> — in use by <entry>` line per default another shortcut already owns.
+Conflicts are information, not breakage, so either command exits 0; both exit 7 with a
+single `tiler:` line on stderr when the GNOME shortcut schemas are missing, since a
+session without them cannot register shortcuts at all.
