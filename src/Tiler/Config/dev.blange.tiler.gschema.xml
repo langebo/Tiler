@@ -64,6 +64,10 @@
       <default>'tiler@blange.dev'</default>
       <summary>Installed helper version stamp</summary>
     </key>
+    <key name="helper-prompt-last-date" type="s">
+      <default>''</default>
+      <summary>ISO local date of the last first-run install prompt shown</summary>
+    </key>
     <key name="log-level" type="s">
       <default>'warn'</default>
       <summary>stderr logging verbosity: fatal, error, warn, info or debug</summary>

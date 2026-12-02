@@ -81,5 +81,17 @@ public sealed class GSettingsConfigTests
         Assert.Equal("<Super>Return", config.KeybindingFor(Position.Full));
     }
 
+    [Fact]
+    public void HelperPromptLastDate_RoundTripsAndDefaultsToEmpty()
+    {
+        var config = Config(_store);
+        Assert.Equal("", config.HelperPromptLastDate);
+
+        config.SetHelperPromptLastDate("2026-02-14");
+
+        Assert.Equal("2026-02-14", Config(_store).HelperPromptLastDate);
+        Assert.Equal("2026-02-14", Assert.IsType<string>(_store.Values[ConfigDefaults.HelperPromptLastDateKey]));
+    }
+
     private static GSettingsConfig Config(IGSettings store) => new(store, TextWriter.Null);
 }

@@ -30,6 +30,7 @@ public sealed class SchemaFileTests
             .. ConfigDefaults.Positions.Select(ConfigDefaults.KeyName),
             ConfigDefaults.HelperConsentKey,
             ConfigDefaults.HelperUuidKey,
+            ConfigDefaults.HelperPromptLastDateKey,
             "log-level",
         ];
 
@@ -43,6 +44,7 @@ public sealed class SchemaFileTests
         Assert.All(ConfigDefaults.Positions, position => Assert.Equal("s", TypeOf(ConfigDefaults.KeyName(position))));
         Assert.Equal("b", TypeOf(ConfigDefaults.HelperConsentKey));
         Assert.Equal("s", TypeOf(ConfigDefaults.HelperUuidKey));
+        Assert.Equal("s", TypeOf(ConfigDefaults.HelperPromptLastDateKey));
         Assert.Equal("s", TypeOf("log-level"));
     }
 
@@ -54,6 +56,7 @@ public sealed class SchemaFileTests
             Assert.Equal(ConfigDefaults.Keybindings[position], Unquote(Default(ConfigDefaults.KeyName(position)))));
         Assert.Equal("false", Default(ConfigDefaults.HelperConsentKey));
         Assert.Equal(ConfigDefaults.HelperUuid, Unquote(Default(ConfigDefaults.HelperUuidKey)));
+        Assert.Equal(ConfigDefaults.HelperPromptLastDate, Unquote(Default(ConfigDefaults.HelperPromptLastDateKey)));
         Assert.Equal("warn", Unquote(Default("log-level")));
     }
 
