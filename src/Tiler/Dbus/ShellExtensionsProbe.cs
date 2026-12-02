@@ -176,8 +176,9 @@ internal static class ShellExtensionsProbe
         }
     }
 
-    // GNOME sends `state` as `u`; `i` is accepted too, so a build of the manager that answers
-    // differently cannot turn the report into a crash.
+    // GNOME 51 answers `state` as a JS number, i.e. `d` (verified live through `gdbus call`); `u`
+    // covers older shells and `i` a manager that answers differently, so no variant type here can
+    // turn a disabled helper into "state unknown".
     private static int? StateOf(Dictionary<string, VariantValue> info)
     {
         if (!info.TryGetValue("state", out var state))
@@ -189,6 +190,7 @@ internal static class ShellExtensionsProbe
         {
             VariantValueType.UInt32 => (int)state.GetUInt32(),
             VariantValueType.Int32 => state.GetInt32(),
+            VariantValueType.Double => (int)state.GetDouble(),
             _ => null,
         };
     }

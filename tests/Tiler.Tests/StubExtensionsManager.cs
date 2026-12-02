@@ -17,8 +17,11 @@ internal sealed class StubExtensionsManager : IMethodHandler, IAsyncDisposable
 
     private StubExtensionsManager(Connection connection) => _connection = connection;
 
-    /// <summary>GNOME's ExtensionState as the shell reports it: 1 enabled, 2 disabled, 3 error.</summary>
-    public uint State { get; set; } = 1;
+    /// <summary>
+    /// GNOME's ExtensionState as the shell reports it: 1 enabled, 2 disabled, 3 error. A variant so a
+    /// test can pin the double GNOME 51 sends (`2.0`) as well as the `u` older shells send.
+    /// </summary>
+    public VariantValue State { get; set; } = 1u;
 
     public string Version { get; set; } = "1.0.0";
 
