@@ -6,7 +6,7 @@ using Monitor = Tiler.Engine.Monitor;
 
 namespace Tiler;
 
-/// <summary>One line of the status page; `Remediation` renders indented under a red row.</summary>
+/// <summary>One line of the status page; `Remediation` renders indented under its row.</summary>
 internal sealed record DoctorRow(bool Ok, string Text, string? Remediation = null);
 
 /// <summary>
@@ -23,6 +23,9 @@ internal static class Doctor
     private const string ENABLE_HELPER = "run `gnome-extensions enable tiler@blange.dev`, then log out and back in";
     private const string INSTALL_SCHEMA =
         "install the GSettings schema: copy dev.blange.tiler.gschema.xml to /usr/share/glib-2.0/schemas, then run `glib-compile-schemas /usr/share/glib-2.0/schemas`";
+    private const string INSTALL_KEYBINDINGS = "run `tiler doctor --install-keybindings`";
+    private const string INSTALL_KEYBINDING_SCHEMAS =
+        "install the GNOME shortcut schemas (org.gnome.settings-daemon.plugins.media-keys), then run `tiler doctor --install-keybindings`";
 
     public static Task<int> RunAsync()
     {
@@ -34,7 +37,8 @@ internal static class Doctor
             DataHome(),
             Console.Out,
             // Doctor reports a missing schema as its own red row; its stderr stays empty (cli.md).
-            new GSettingsConfig(TextWriter.Null));
+            new GSettingsConfig(TextWriter.Null),
+            GirCoreKeybindingStore.Open);
     }
 
     /// <summary>
@@ -45,9 +49,10 @@ internal static class Doctor
         wayland: () => new WaylandBackend(busAddress));
 
     /// <param name="shellBusName">See <see cref="ShellExtensionsProbe.ProbeAsync"/>: a wire-test seam.</param>
+    /// <param name="openKeybindings">The shortcut store; `null` means the media-keys schemas are absent.</param>
     internal static async Task<int> RunAsync(BackendFactory backends, string? sessionType,
         string? busAddress, string dataHome, TextWriter output, GSettingsConfig config,
-        string shellBusName = ShellExtensionsProbe.SHELL_BUS_NAME)
+        Func<IKeybindingStore?> openKeybindings, string shellBusName = ShellExtensionsProbe.SHELL_BUS_NAME)
     {
         var rows = new List<DoctorRow>();
         var kind = SessionDetector.Resolve(sessionType);
@@ -83,13 +88,13 @@ internal static class Doctor
         }
 
         rows.AddRange(ConfigRows(config));
-        rows.Add(new DoctorRow(true, $"keybindings: {NOT_YET}"));
+        rows.Add(KeybindingsRow(openKeybindings));
         rows.Add(new DoctorRow(true, $"install channel: {NOT_YET}"));
 
         foreach (var row in rows)
         {
             output.WriteLine($"{(row.Ok ? "ok" : "red"),-5}{row.Text}");
-            if (!row.Ok && row.Remediation is { } remediation)
+            if (row.Remediation is { } remediation)
             {
                 output.WriteLine($"  → {remediation}");
             }
@@ -118,6 +123,34 @@ internal static class Doctor
             $"helper {report.Version}, expected {WaylandBackend.HELPER_COMPAT_VERSION}", INSTALL_HELPER),
         _ => new(false, "helper installed; extension state unknown", INSTALL_HELPER),
     };
+
+    /// <summary>
+    /// cli.md asks for the registered count; a session without the media-keys schemas cannot register
+    /// any shortcut at all, so that is the one red case (the same fact `--install-keybindings` exits
+    /// 7 for). Conflicts are information, not breakage.
+    /// </summary>
+    private static DoctorRow KeybindingsRow(Func<IKeybindingStore?> open)
+    {
+        IKeybindingStore? store;
+        try
+        {
+            store = open();
+        }
+        catch (Exception)
+        {
+            store = null;
+        }
+
+        if (store is not { SchemaInstalled: true })
+        {
+            return new DoctorRow(false, "keybindings: GNOME shortcut schemas missing", INSTALL_KEYBINDING_SCHEMAS);
+        }
+
+        var registered = store.GetCustomPaths().Count(path =>
+            path.StartsWith(KeybindingManager.PATH_PREFIX, StringComparison.Ordinal));
+        return new DoctorRow(true, $"keybindings: {registered}/{ConfigDefaults.Positions.Count} registered",
+            registered == 0 ? INSTALL_KEYBINDINGS : null);
+    }
 
     /// <summary>
     /// cli.md reserves the schema row and asks for the effective values; both keep the verdict-first

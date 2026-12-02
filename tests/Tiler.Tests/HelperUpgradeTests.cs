@@ -1,3 +1,4 @@
+using System.Globalization;
 using Tiler.Backends.Wayland;
 using Tiler.Config;
 using Tiler.DBus;
@@ -21,10 +22,15 @@ public sealed class HelperUpgradeTests(HelperBusFixture bus) : IDisposable
     // 1.0.0 → 1.1.0: same major, so the upgrade may stay quiet.
     private const string EMBEDDED_MINOR_UPGRADE = "1.1.0";
 
+    // An address nothing answers on: the probe decides NotInstalled from the install directory
+    // before it connects, so the prompt matrix needs no session bus.
+    private const string UNREACHABLE_BUS = "unix:path=/nonexistent";
+
     private readonly string _dataHome = Directory.CreateTempSubdirectory("tiler-upgrade-").FullName;
     private readonly FakeGSettings _configStore = new();
     private readonly FakeGSettings _shellStore = ShellStore();
     private readonly StringWriter _diagnostics = new();
+    private readonly StringWriter _prompts = new();
 
     public void Dispose() => Directory.Delete(_dataHome, recursive: true);
 
@@ -162,6 +168,94 @@ public sealed class HelperUpgradeTests(HelperBusFixture bus) : IDisposable
         Assert.Equal(STALE_CONTENT, File.ReadAllText(extension));
     }
 
+    /// <summary>
+    /// The first-run consent question on a tile invocation (wayland-helper.md steps 2-7): once a day,
+    /// only where somebody can answer, and never after consent exists.
+    /// </summary>
+    [Fact]
+    public async Task NoSessionBus_NeverPrompts()
+    {
+        await RunAsync();
+
+        Assert.Equal("", Prompts);
+        Assert.Empty(_configStore.Values);
+    }
+
+    [Fact]
+    public async Task FirstRunWithoutHelper_AsksOnceAndRecordsTheDay()
+    {
+        await RunAsync(UNREACHABLE_BUS, input: "n\n");
+
+        Assert.Contains(HelperInstall.ConsentLines[0], Prompts);
+        Assert.Equal(1, PromptCount());
+        Assert.Equal(Today, _configStore.Values[ConfigDefaults.HelperPromptLastDateKey]);
+    }
+
+    [Fact]
+    public async Task SameDaySecondRun_DoesNotAskAgain()
+    {
+        await RunAsync(UNREACHABLE_BUS, input: "n\n");
+
+        await RunAsync(UNREACHABLE_BUS, input: "n\n");
+
+        Assert.Equal(1, PromptCount());
+    }
+
+    [Fact]
+    public async Task Declining_PrintsDeclinedWritesNothingAndLeavesTheTileToItsOwnError()
+    {
+        await RunAsync(UNREACHABLE_BUS, input: "n\n");
+
+        Assert.Contains(HelperInstall.DECLINED, Prompts);
+        Assert.DoesNotContain(ConfigDefaults.HelperConsentKey, _configStore.Values.Keys);
+        Assert.False(Directory.Exists(ExtensionsDirectory));
+        Assert.Empty(EnabledExtensions);
+    }
+
+    [Fact]
+    public async Task Accepting_InstallsTheHelperInline()
+    {
+        await RunAsync(UNREACHABLE_BUS, input: "y\n");
+
+        Assert.True(new GSettingsConfig(_configStore, TextWriter.Null).HelperConsentGiven);
+        Assert.True(File.Exists(Path.Combine(ExtensionsDirectory, "extension.js")));
+        Assert.Equal(new[] { ShellExtensionsProbe.EXTENSION_ID }, EnabledExtensions);
+        // The verify poll is the last step and needs a bus; the install itself is done by then.
+        Assert.Contains(HelperInstall.RELOAD, Diagnostics);
+    }
+
+    [Fact]
+    public async Task ConsentAlreadyGiven_NeverAsksAgain()
+    {
+        GiveConsent();
+
+        await RunAsync(UNREACHABLE_BUS, input: "n\n");
+
+        Assert.Equal("", Prompts);
+        Assert.DoesNotContain(ConfigDefaults.HelperPromptLastDateKey, _configStore.Values.Keys);
+    }
+
+    /// <summary>A keybinding press is not a terminal: it must neither block nor spend the day's question.</summary>
+    [Fact]
+    public async Task NonInteractive_StaysSilentAndLeavesTheDayUnspent()
+    {
+        await RunAsync(UNREACHABLE_BUS, interactive: false, input: "n\n");
+
+        Assert.Equal("", Prompts);
+        Assert.Empty(_configStore.Values);
+    }
+
+    /// <summary>Without the schema the date cannot be recorded, so a prompt would repeat every run.</summary>
+    [Fact]
+    public async Task ConfigSchemaMissing_SuppressesThePrompt()
+    {
+        _configStore.SchemaInstalled = false;
+
+        await RunAsync(UNREACHABLE_BUS, input: "n\n");
+
+        Assert.Equal("", Prompts);
+    }
+
     // GNOME ships an empty enabled list: the fake has to serve one, or the first read looks like a
     // broken store.
     private static FakeGSettings ShellStore()
@@ -185,6 +279,12 @@ public sealed class HelperUpgradeTests(HelperBusFixture bus) : IDisposable
 
     private string Diagnostics => _diagnostics.ToString();
 
+    private string Prompts => _prompts.ToString();
+
+    private int PromptCount() => Prompts.Split(HelperInstall.PROMPT).Length - 1;
+
+    private static string Today => DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     private string[] EnabledExtensions =>
         Assert.IsType<string[]>(_shellStore.Values[HelperInstall.ENABLED_EXTENSIONS_KEY]);
 
@@ -199,7 +299,8 @@ public sealed class HelperUpgradeTests(HelperBusFixture bus) : IDisposable
     }
 
     private Task RunAsync(string? busAddress = null, bool verbose = false,
-        string embedded = WaylandBackend.HELPER_COMPAT_VERSION, string? sessionType = "wayland") =>
+        string embedded = WaylandBackend.HELPER_COMPAT_VERSION, string? sessionType = "wayland",
+        bool interactive = true, string input = "") =>
         HelperUpgrade.RunAsync(new UpgradeSeams
         {
             SessionType = sessionType,
@@ -210,5 +311,8 @@ public sealed class HelperUpgradeTests(HelperBusFixture bus) : IDisposable
             Diagnostics = _diagnostics,
             Verbose = verbose,
             EmbeddedVersion = embedded,
+            Interactive = interactive,
+            Input = new StringReader(input),
+            PromptOutput = _prompts,
         });
 }

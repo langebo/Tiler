@@ -1,3 +1,4 @@
+using System.Globalization;
 using Tiler.Backends;
 using Tiler.Backends.Wayland;
 using Tiler.Config;
@@ -37,6 +38,17 @@ internal sealed record UpgradeSeams
 
     public bool Verbose { get; init; }
 
+    /// <summary>False when stdin is not a terminal: a keybinding press has nobody to answer a question.</summary>
+    public bool Interactive { get; init; }
+
+    public TextReader Input { get; init; } = TextReader.Null;
+
+    /// <summary>
+    /// The consent question and its answer, on stderr: stdout stays reserved for a command's own
+    /// report (cli.md), and a tile invocation prints none.
+    /// </summary>
+    public TextWriter PromptOutput { get; init; } = Console.Error;
+
     /// <summary>
     /// A seam because the shipped 1.0.0 has no older minor: the minor/patch branch is only
     /// reachable with a version pair above it.
@@ -45,7 +57,8 @@ internal sealed record UpgradeSeams
 }
 
 /// <summary>
-/// The upgrade half of docs/features/wayland-helper.md steps 4-5 on a keybinding press: a helper
+/// The tile path's half of docs/features/wayland-helper.md: the once-a-day consent question while
+/// the helper is missing (steps 2-7), then on a keybinding press the upgrade (steps 4-5) — a helper
 /// older than the embedded one is re-extracted without a question once consent exists, a helper
 /// newer than this tiler is reported and left alone. The writing stays <see cref="HelperInstall"/>'s
 /// — this type only decides whether the write happens and what the user is told.
@@ -61,6 +74,8 @@ internal static class HelperUpgrade
         Shell = new(() => GirCoreGSettings.Open(HelperInstall.SHELL_SCHEMA_ID)),
         BusAddress = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS"),
         Verbose = verbose,
+        Interactive = !Console.IsInputRedirected,
+        Input = Console.In,
     });
 
     internal static async Task RunAsync(UpgradeSeams seams)
@@ -70,10 +85,15 @@ internal static class HelperUpgrade
             return;
         }
 
-        // Every other helper state is `install-helper`'s or doctor's to report; the tile path only
-        // acts on a helper that answers.
+        // The probe is the one place that knows whether the helper exists: a missing one gets the
+        // once-a-day consent question, every other state is `install-helper`'s or doctor's to report.
         var report = await ShellExtensionsProbe.ProbeAsync(seams.BusAddress, seams.DataHome)
             .ConfigureAwait(false);
+        if (report.State is HelperState.NotInstalled)
+        {
+            await OfferInstallAsync(seams).ConfigureAwait(false);
+        }
+
         if (report is not { State: HelperState.Running, Version: { } running })
         {
             return;
@@ -105,6 +125,50 @@ internal static class HelperUpgrade
 
         await UpgradeAsync(seams, running).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The first-run consent question (wayland-helper.md steps 2-7) on a tile invocation: at most one
+    /// prompt a day, only where somebody can answer it, and only while nobody has agreed yet.
+    /// Whatever the answer, the tile continues unchanged — declining only means exit 3 with the
+    /// usual remediation until the helper exists.
+    /// </summary>
+    private static async Task OfferInstallAsync(UpgradeSeams seams)
+    {
+        if (!seams.Interactive)
+        {
+            // A keybinding press: no terminal, and the day's prompt stays unspent.
+            return;
+        }
+
+        var config = seams.Config.Value;
+        if (!config.SchemaInstalled)
+        {
+            // The date is the throttle; unrecordable, every invocation would ask again.
+            return;
+        }
+
+        if (config.HelperConsentGiven || config.HelperPromptLastDate == Today())
+        {
+            return;
+        }
+
+        // Written before the question, so an interrupted run does not ask twice in one day.
+        config.SetHelperPromptLastDate(Today());
+        await HelperInstall.InstallAsync(new HelperInstallSeams
+        {
+            SessionType = seams.SessionType,
+            DataHome = seams.DataHome,
+            Config = seams.Config,
+            Shell = seams.Shell,
+            BusAddress = seams.BusAddress,
+            Interactive = true,
+            Input = seams.Input,
+            Output = seams.PromptOutput,
+            Error = seams.Diagnostics,
+        }).ConfigureAwait(false);
+    }
+
+    private static string Today() => DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>`null` when either side is not a dotted numeric version.</summary>
     internal static VersionDirection? Compare(string running, string embedded) =>

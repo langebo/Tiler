@@ -39,16 +39,54 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     }
 
     [Fact]
-    public async Task PlaceholderRows_PrintTheFixedText()
+    public async Task InstallChannelRow_PrintsTheFixedText()
     {
         // Placeholders print green regardless of the rest of the report, so a session with no bus
         // (one red helper row) is enough to pin their fixed text.
         var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR));
 
-        foreach (var subsystem in new[] { "keybindings", "install channel" })
-        {
-            Assert.Contains($"ok   {subsystem}: not checked — ships with a later release", report);
-        }
+        Assert.Contains("ok   install channel: not checked — ships with a later release", report);
+    }
+
+    [Fact]
+    public async Task KeybindingsPartiallyRegistered_GreenRowCountsThem()
+    {
+        var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
+            Config(new FakeGSettings()), () => Keybindings(3));
+
+        Assert.Contains("ok   keybindings: 3/11 registered", report);
+        Assert.DoesNotContain("--install-keybindings", report);
+    }
+
+    /// <summary>Nothing registered is green and still actionable: the one case with a remediation.</summary>
+    [Fact]
+    public async Task KeybindingsNoneRegistered_GreenRowWithTheInstallRemediation()
+    {
+        var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
+            Config(new FakeGSettings()), () => Keybindings(0));
+
+        Assert.Contains("ok   keybindings: 0/11 registered", report);
+        Assert.Contains("  → run `tiler doctor --install-keybindings`", report);
+    }
+
+    /// <summary>
+    /// A session without the media-keys schemas can register no shortcut at all, which is exactly
+    /// what `--install-keybindings` exits 7 for.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task KeybindingsSchemasMissing_RedRowExitsSeven(bool storePresent)
+    {
+        var (exitCode, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
+            Config(new FakeGSettings()),
+            storePresent
+                ? () => new FakeKeybindingStore { SchemaInstalled = false }
+                : () => null);
+
+        Assert.Equal(7, exitCode);
+        Assert.Contains("red  keybindings: GNOME shortcut schemas missing", report);
+        Assert.Contains("  → install the GNOME shortcut schemas", report);
     }
 
     [Fact]
@@ -316,6 +354,21 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
 
     private static FakeBackend BackendWith(params Monitor[] monitors) => new() { Monitors = monitors };
 
+    /// <summary>The `count` shortcuts a fresh profile has after `count` positions were registered.</summary>
+    private static FakeKeybindingStore Keybindings(int count)
+    {
+        var store = new FakeKeybindingStore();
+        foreach (var position in ConfigDefaults.Positions.Take(count))
+        {
+            var path = KeybindingManager.PathFor(position);
+            store.SetCustomPaths([.. store.Paths, path]);
+            store.SetEntryString(path, "binding", ConfigDefaults.Keybindings[position]);
+            store.SetEntryString(path, "command", $"tiler {ConfigDefaults.Token(position)}");
+        }
+
+        return store;
+    }
+
     private void InstallHelperDirectory() =>
         Directory.CreateDirectory(Path.Combine(_dataHome, "gnome-shell", "extensions", ShellExtensionsProbe.EXTENSION_ID));
 
@@ -328,11 +381,16 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         IWindowBackend backend, GSettingsConfig config) => RunAsync(sessionType, busAddress,
         new BackendFactory(wayland: () => backend), config);
 
-    private async Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
-        BackendFactory backends) => await RunAsync(sessionType, busAddress, backends, Config(new FakeGSettings()));
+    private Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
+        IWindowBackend backend, GSettingsConfig config, Func<IKeybindingStore?> keybindings) =>
+        RunAsync(sessionType, busAddress, new BackendFactory(wayland: () => backend), config, keybindings);
 
+    private Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
+        BackendFactory backends) => RunAsync(sessionType, busAddress, backends, Config(new FakeGSettings()));
+
+    /// <param name="keybindings">The registered shortcuts; a `null` store stands for absent media-keys schemas.</param>
     private async Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
-        BackendFactory backends, GSettingsConfig config)
+        BackendFactory backends, GSettingsConfig config, Func<IKeybindingStore?>? keybindings = null)
     {
         var output = new StringWriter();
         var exitCode = await Doctor.RunAsync(
@@ -342,6 +400,8 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
             _dataHome,
             output,
             config,
+            // Nothing registered unless a test says otherwise: doctor has to report it, not fix it.
+            keybindings ?? (() => Keybindings(0)),
             StubExtensionsManager.BUS_NAME);
         return (exitCode, output.ToString());
     }

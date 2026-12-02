@@ -129,7 +129,8 @@ internal static class HelperInstall
             : await InstallAsync(seams).ConfigureAwait(false);
     }
 
-    private static async Task<int> InstallAsync(HelperInstallSeams seams)
+    /// <summary>Shared with <see cref="HelperUpgrade"/>: the tile path asks the same question inline.</summary>
+    internal static async Task<int> InstallAsync(HelperInstallSeams seams)
     {
         var config = seams.Config.Value;
 

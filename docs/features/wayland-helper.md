@@ -47,6 +47,14 @@ budget for it, don't hide it.
 2. Consent: TTY/CLI prompt (or dialog button). Text names exactly what will be done.
    `--yes` skips the prompt (used by packages' postinst if we ever pre-install).
 3. Consent recorded in GSettings (`helper-consent-given`) — never re-prompted.
+
+The same consent prompt is also offered from the tile path (first-run wiring): a
+Wayland tile invocation with the helper `NotInstalled`, no consent on record, a TTY
+and no prompt yet today shows the consent lines and installs inline on "yes"
+(re-prompt at most once per day, the date recorded only when the prompt is actually
+shown, in `helper-prompt-last-date`); declining or a non-interactive run leaves the
+CLI contract untouched — the tile proceeds and exits 3 with the standard remediation
+until relogin.
 4. **Install:** extract the extension (embedded in the AOT binary as an embedded
    resource — one binary, no sidecar files) to
    `~/.local/share/gnome-shell/extensions/tiler@blange.dev/` (user-local, no root,

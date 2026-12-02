@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Tiler.Config;
 using Tiler.Engine;
 using Xunit;
@@ -199,6 +200,32 @@ public sealed class KeybindingManagerTests
         }
 
         Assert.Equal(first, Snapshot());
+    }
+
+    /// <summary>
+    /// AC2's 50 ms budget for the second invocation: a warm no-op run must be reads only, so the
+    /// tile path can afford to call this every time. Manager logic only — the real dconf cost is a
+    /// manual measurement, the end-to-end guard is CI's startup budget.
+    /// </summary>
+    [Fact]
+    public void EnsureAll_SecondRun_NoOpUnderBudget()
+    {
+        Manager().EnsureAll();
+        var samples = new List<double>(20);
+        for (var round = 0; round < 20; round++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            var report = Manager().EnsureAll();
+            samples.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+
+            Assert.Empty(report.Created);
+            Assert.Empty(report.Repaired);
+            Assert.Empty(report.SkippedConflicts);
+        }
+
+        samples.Sort();
+        var p95 = samples[(int)Math.Ceiling(samples.Count * 0.95) - 1];
+        Assert.True(p95 < 50, $"second-run p95 was {p95:F1} ms, budget 50 ms");
     }
 
     private KeybindingManager Manager() => new(_store);

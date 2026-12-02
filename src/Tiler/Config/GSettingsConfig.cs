@@ -68,6 +68,17 @@ public sealed class GSettingsConfig : IConfig
     internal void SetHelperUuid(string uuid) =>
         Write(() => _settings.SetString(ConfigDefaults.HelperUuidKey, uuid));
 
+    /// <summary>
+    /// The first-run prompt throttle (wayland-helper.md), an ISO local date so a user who declined
+    /// is asked at most once a day. Off <see cref="IConfig"/> like the uuid: only the tile path
+    /// writes it.
+    /// </summary>
+    internal string HelperPromptLastDate => Read(
+        () => _settings.GetString(ConfigDefaults.HelperPromptLastDateKey), ConfigDefaults.HelperPromptLastDate);
+
+    internal void SetHelperPromptLastDate(string date) =>
+        Write(() => _settings.SetString(ConfigDefaults.HelperPromptLastDateKey, date));
+
     // Unknown tokens are ignored so an older binary survives a newer schema and vice versa.
     private static HashSet<Position> ParsePositions(string[] tokens)
     {
