@@ -19,7 +19,7 @@ tiler doctor
 | Option | Applies to | Meaning |
 |---|---|---|
 | `--verbose` | all | stderr diagnostics (backend chosen, monitor rect, applied rect) |
-| `--dry-run` | position | resolve and log the target rect, apply nothing |
+| `--dry-run` | position | resolve and log the target rect, apply no window move (the helper-upgrade check on the start path still runs) |
 | `--yes` | install-helper | skip the consent question (unattended installs) |
 | `--remove` | install-helper | uninstall: remove the extension and its `enabled-extensions` entry, keep the consent record |
 | `--gui` | — | alias for `tiler gui` |

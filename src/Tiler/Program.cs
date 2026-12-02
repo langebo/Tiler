@@ -49,6 +49,10 @@ internal class Program
             var backend = new BackendFactory(
                 wayland: () => new WaylandBackend()).Create(sessionType);
 
+            // A helper older than the embedded one replaces itself here, silently once consent
+            // exists; the backend no longer compares versions, so this is the only such check.
+            await HelperUpgrade.RunAsync(options.Verbose).ConfigureAwait(false);
+
             await Repositioner.RepositionFocusedWindowAsync(backend, position, options.Verbose, options.DryRun)
                 .ConfigureAwait(false);
         }

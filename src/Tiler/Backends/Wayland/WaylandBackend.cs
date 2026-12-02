@@ -14,8 +14,8 @@ namespace Tiler.Backends.Wayland;
 /// </summary>
 internal sealed class WaylandBackend : IWindowBackend
 {
-    // The contract docs/features/wayland-helper.md pins for the extension; a mismatch warns but
-    // still tiles in v1.
+    // The contract docs/features/wayland-helper.md pins for the extension; the tile path's
+    // mismatch handling lives in HelperUpgrade, and a mismatch still tiles in v1.
     internal const string HELPER_COMPAT_VERSION = "1.0.0";
     internal const string REMEDIATION = "run `tiler install-helper`; after install a shell restart may be required";
 
@@ -23,16 +23,12 @@ internal sealed class WaylandBackend : IWindowBackend
     internal const string OBJECT_PATH = "/dev/blange/Tiler";
 
     private readonly string? _address;
-    private readonly TextWriter _diagnostics;
     private Connection? _connection;
-    private bool _compatChecked;
 
     /// <param name="address">`null` → read `$DBUS_SESSION_BUS_ADDRESS` on first use.</param>
-    /// <param name="diagnostics">Where the version warning goes; stderr by default.</param>
-    public WaylandBackend(string? address = null, TextWriter? diagnostics = null)
+    public WaylandBackend(string? address = null)
     {
         _address = address;
-        _diagnostics = diagnostics ?? Console.Error;
     }
 
     public string Name => "wayland";
@@ -140,26 +136,7 @@ internal sealed class WaylandBackend : IWindowBackend
             throw new HelperUnavailable(BUS_NAME, REMEDIATION);
         }
 
-        var helper = new DevBlangeTiler(connection, BUS_NAME, OBJECT_PATH);
-        await WarnOnVersionMismatchAsync(helper).ConfigureAwait(false);
-        return helper;
-    }
-
-    private async Task WarnOnVersionMismatchAsync(DevBlangeTiler helper)
-    {
-        if (_compatChecked)
-        {
-            return;
-        }
-
-        _compatChecked = true;
-        var version = await helper.VersionAsync().ConfigureAwait(false);
-        if (version != HELPER_COMPAT_VERSION)
-        {
-            await _diagnostics.WriteLineAsync(
-                $"tiler: warning: helper version {version}, expected {HELPER_COMPAT_VERSION}; continuing")
-                .ConfigureAwait(false);
-        }
+        return new DevBlangeTiler(connection, BUS_NAME, OBJECT_PATH);
     }
 
     /// <summary>Shared with install-helper's verify poll; both ask the daemon for the same answer.</summary>
