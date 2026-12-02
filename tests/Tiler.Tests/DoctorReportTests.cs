@@ -59,8 +59,8 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
 
         Assert.Contains("ok   config schema dev.blange.tiler", report);
         Assert.Contains("ok   config enabled-positions " + string.Join(", ", ConfigDefaults.EnabledPositions), report);
-        Assert.Contains("ok   config keybinding-full <Super>Return", report);
-        Assert.Contains("ok   config keybinding-middle-half (unbound)", report);
+        Assert.Contains("ok   config keybinding-full <Super><Ctrl>Return", report);
+        Assert.Contains("ok   config keybinding-middle-half <Super><Ctrl>bracketright", report);
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         Assert.Equal(7, exitCode);
         Assert.Contains("red  config schema not installed", report);
         Assert.Contains("  → install the GSettings schema: copy dev.blange.tiler.gschema.xml", report);
-        Assert.Contains("ok   config keybinding-full <Super>Return", report);
+        Assert.Contains("ok   config keybinding-full <Super><Ctrl>Return", report);
         Assert.Contains("ok   config enabled-positions " + string.Join(", ", ConfigDefaults.EnabledPositions), report);
     }
 

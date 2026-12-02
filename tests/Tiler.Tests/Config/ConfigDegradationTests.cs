@@ -22,7 +22,7 @@ public sealed class ConfigDegradationTests
 
         Assert.False(config.SchemaInstalled);
         Assert.Equal(ConfigDefaults.Positions.ToHashSet(), config.EnabledPositions);
-        Assert.Equal("<Super>Return", config.KeybindingFor(Position.Full));
+        Assert.Equal("<Super><Ctrl>Return", config.KeybindingFor(Position.Full));
         Assert.False(config.HelperConsentGiven);
         Assert.Equal(
             "tiler: settings schema not installed, run `tiler doctor`; using built-in defaults" + Environment.NewLine,

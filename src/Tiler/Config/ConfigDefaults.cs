@@ -5,6 +5,8 @@ namespace Tiler.Config;
 /// <summary>
 /// Built-in defaults from docs/features/settings-config.md, served while the schema is missing or
 /// unreadable. The gschema.xml file carries the same values; SchemaFileTests pins the two together.
+/// The binding table avoids every accelerator a stock GNOME 45+ session ships (Super+Ctrl
+/// everything, brackets for the halves) so first-run installs cleanly.
 /// </summary>
 internal static class ConfigDefaults
 {
@@ -20,20 +22,20 @@ internal static class ConfigDefaults
 
     public static IReadOnlyList<string> EnabledPositions { get; } = Positions.Select(Token).ToArray();
 
-    /// <summary>The suggestions from docs/features/keybindings.md: two middle positions stay unbound.</summary>
+    /// <summary>The defaults from docs/features/keybindings.md, chosen so a stock GNOME 45+ session owns none of them.</summary>
     public static IReadOnlyDictionary<Position, string> Keybindings { get; } = new Dictionary<Position, string>
     {
-        [Position.Full] = "<Super>Return",
-        [Position.LeftHalf] = "<Super>Left",
-        [Position.MiddleHalf] = "",
-        [Position.RightHalf] = "<Super>Right",
-        [Position.LeftThird] = "<Super>1",
-        [Position.MiddleThird] = "",
-        [Position.RightThird] = "<Super>3",
-        [Position.LeftTwoThirds] = "<Super><Ctrl>Left",
-        [Position.RightTwoThirds] = "<Super><Ctrl>Right",
-        [Position.LeftQuarter] = "<Super><Alt>Left",
-        [Position.RightQuarter] = "<Super><Alt>Right",
+        [Position.Full] = "<Super><Ctrl>Return",
+        [Position.LeftHalf] = "<Super><Ctrl>Left",
+        [Position.MiddleHalf] = "<Super><Ctrl>bracketright",
+        [Position.RightHalf] = "<Super><Ctrl>Right",
+        [Position.LeftThird] = "<Super><Ctrl>E",
+        [Position.MiddleThird] = "<Super><Ctrl>R",
+        [Position.RightThird] = "<Super><Ctrl>T",
+        [Position.LeftTwoThirds] = "<Super><Ctrl>D",
+        [Position.RightTwoThirds] = "<Super><Ctrl>F",
+        [Position.LeftQuarter] = "<Super><Ctrl>bracketleft",
+        [Position.RightQuarter] = "<Super><Ctrl>backslash",
     };
 
     /// <summary>Additive-stable key name: `keybinding-` plus the position's kebab token.</summary>

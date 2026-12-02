@@ -28,13 +28,13 @@ public sealed class KeybindingCommandTests
     [Fact]
     public void Install_WithAConflictingDefault_ReportsTheSkipAndStillExitsZero()
     {
-        _store.BuiltIns["switch-to-application-1"] = ["<Super>1"];
+        _store.BuiltIns["switch-to-application-1"] = ["<Super><Ctrl>E"];
 
         var (exitCode, output, _) = Run(remove: false);
 
         Assert.Equal(0, exitCode);
         Assert.Equal($"created {ConfigDefaults.Positions.Count - 1}{Environment.NewLine}repaired 0{Environment.NewLine}"
-            + $"skipped left-third <Super>1 — in use by switch-to-application-1{Environment.NewLine}", output);
+            + $"skipped left-third <Super><Ctrl>E — in use by switch-to-application-1{Environment.NewLine}", output);
     }
 
     [Fact]
