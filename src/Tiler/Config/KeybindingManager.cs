@@ -1,0 +1,175 @@
+using Tiler.Engine;
+
+namespace Tiler.Config;
+
+internal interface IKeybindingManager
+{
+    /// <summary>Create-if-missing, repair-only: see docs/features/keybindings.md ## Lifecycle.</summary>
+    KeybindingInstallReport EnsureAll();
+
+    void SetBinding(Position position, string accelerator);
+
+    /// <summary>Removes only the entries this app created (path prefix + our command template).</summary>
+    KeybindingRemovalReport RemoveAll();
+}
+
+/// <summary>`Owner` is the entry whose accelerator the skipped default would have stolen.</summary>
+internal sealed record KeybindingConflict(Position Position, string Binding, string Owner);
+
+internal sealed record KeybindingInstallReport(
+    IReadOnlyList<string> Created,
+    IReadOnlyList<string> Repaired,
+    IReadOnlyList<KeybindingConflict> SkippedConflicts);
+
+internal sealed record KeybindingRemovalReport(IReadOnlyList<string> Removed);
+
+/// <summary>
+/// Owns the app's GNOME custom shortcuts (docs/features/keybindings.md): one entry per position at
+/// a fixed path, defaults are suggestions, a user-edited `binding` is never rewritten, and removal
+/// touches only the entries whose command still matches our template.
+/// </summary>
+internal sealed class KeybindingManager : IKeybindingManager
+{
+    internal const string PATH_PREFIX = "/org/gnome/settings-daemon/plugins/custom-keybindings/tiler-";
+    private const string NAME_KEY = "name";
+    private const string BINDING_KEY = "binding";
+    private const string COMMAND_KEY = "command";
+
+    private readonly IKeybindingStore _store;
+    private readonly Func<Position, string> _command;
+
+    /// <param name="command">
+    /// The command line written into each entry. It is channel-specific (cli.md ## Behavior
+    /// contract), so the install-channel work supplies its own provider instead of guessing here.
+    /// </param>
+    public KeybindingManager(IKeybindingStore store, Func<Position, string>? command = null)
+    {
+        _store = store;
+        _command = command ?? (position => $"tiler {ConfigDefaults.Token(position)}");
+    }
+
+    internal static string PathFor(Position position) => $"{PATH_PREFIX}{ConfigDefaults.Token(position)}/";
+
+    internal static string NameFor(Position position) => $"tiler-{ConfigDefaults.Token(position)}";
+
+    public KeybindingInstallReport EnsureAll()
+    {
+        if (!_store.SchemaInstalled)
+        {
+            return new KeybindingInstallReport([], [], []);
+        }
+
+        var paths = _store.GetCustomPaths().ToList();
+        var created = new List<string>();
+        var repaired = new List<string>();
+        var conflicts = new List<KeybindingConflict>();
+        foreach (var position in ConfigDefaults.Positions)
+        {
+            var path = PathFor(position);
+            if (paths.Contains(path))
+            {
+                // The user owns `binding`; only our own command line is repaired.
+                if (_store.GetEntryString(path, COMMAND_KEY) != _command(position))
+                {
+                    _store.SetEntryString(path, COMMAND_KEY, _command(position));
+                    repaired.Add(ConfigDefaults.Token(position));
+                }
+
+                continue;
+            }
+
+            var binding = ConfigDefaults.Keybindings[position];
+            if (binding.Length > 0 && Conflict(binding) is { } owner)
+            {
+                conflicts.Add(new KeybindingConflict(position, binding, owner));
+                continue;
+            }
+
+            paths.Add(path);
+            _store.SetCustomPaths([.. paths]);
+            _store.SetEntryString(path, NAME_KEY, NameFor(position));
+            _store.SetEntryString(path, BINDING_KEY, binding);
+            _store.SetEntryString(path, COMMAND_KEY, _command(position));
+            created.Add(ConfigDefaults.Token(position));
+        }
+
+        return new KeybindingInstallReport(created, repaired, conflicts);
+    }
+
+    public void SetBinding(Position position, string accelerator)
+    {
+        var path = PathFor(position);
+        var paths = _store.GetCustomPaths();
+        if (!paths.Contains(path))
+        {
+            // An explicit binding wins over EnsureAll's conflict skip: an unlisted group is inert.
+            _store.SetCustomPaths([.. paths, path]);
+            _store.SetEntryString(path, NAME_KEY, NameFor(position));
+            _store.SetEntryString(path, COMMAND_KEY, _command(position));
+        }
+
+        _store.SetEntryString(path, BINDING_KEY, accelerator);
+    }
+
+    public KeybindingRemovalReport RemoveAll()
+    {
+        if (!_store.SchemaInstalled)
+        {
+            return new KeybindingRemovalReport([]);
+        }
+
+        var paths = _store.GetCustomPaths().ToList();
+        var removedPaths = new List<string>();
+        var removed = new List<string>();
+        foreach (var position in ConfigDefaults.Positions)
+        {
+            var path = PathFor(position);
+            // Template match: an entry the user repointed at their own command is theirs, not ours.
+            if (!paths.Contains(path) || _store.GetEntryString(path, COMMAND_KEY) != _command(position))
+            {
+                continue;
+            }
+
+            paths.Remove(path);
+            removedPaths.Add(path);
+            removed.Add(ConfigDefaults.Token(position));
+        }
+
+        if (removedPaths.Count == 0)
+        {
+            return new KeybindingRemovalReport([]);
+        }
+
+        // Unlist first: an entry whose keys are reset while still listed would be a dead shortcut.
+        _store.SetCustomPaths([.. paths]);
+        foreach (var path in removedPaths)
+        {
+            _store.ResetEntry(path);
+        }
+
+        return new KeybindingRemovalReport(removed);
+    }
+
+    private string? Conflict(string binding)
+    {
+        foreach (var (name, accelerators) in _store.BuiltInBindings())
+        {
+            if (accelerators.Contains(binding))
+            {
+                return name;
+            }
+        }
+
+        foreach (var path in _store.GetCustomPaths())
+        {
+            if (_store.GetEntryString(path, BINDING_KEY) != binding)
+            {
+                continue;
+            }
+
+            return _store.GetEntryString(path, NAME_KEY) is { Length: > 0 } name ? name : path;
+        }
+
+        return null;
+    }
+}

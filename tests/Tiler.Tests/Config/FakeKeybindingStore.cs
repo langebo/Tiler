@@ -1,0 +1,45 @@
+using Tiler.Config;
+
+namespace Tiler.Tests.Config;
+
+/// <summary>
+/// In-memory stand-in for the GNOME shortcut schemas: the `custom-keybindings` path array, the
+/// per-path groups, and the built-in accelerator lists a conflict check reads. An unwritten key
+/// reads "" — the real relocatable schema's default for name/binding/command — and
+/// <see cref="ResetEntry"/> drops the group, so a reset key reads "" again.
+/// </summary>
+internal sealed class FakeKeybindingStore : IKeybindingStore
+{
+    public bool SchemaInstalled { get; set; } = true;
+
+    public List<string> Paths { get; } = [];
+
+    public Dictionary<string, Dictionary<string, string>> Entries { get; } = [];
+
+    public Dictionary<string, string[]> BuiltIns { get; } = [];
+
+    public string[] GetCustomPaths() => [.. Paths];
+
+    public void SetCustomPaths(string[] paths)
+    {
+        Paths.Clear();
+        Paths.AddRange(paths);
+    }
+
+    public IReadOnlyList<KeyValuePair<string, string[]>> BuiltInBindings() => [.. BuiltIns];
+
+    public string GetEntryString(string path, string key) =>
+        Entries.TryGetValue(path, out var entry) && entry.TryGetValue(key, out var value) ? value : "";
+
+    public void SetEntryString(string path, string key, string value)
+    {
+        if (!Entries.TryGetValue(path, out var entry))
+        {
+            Entries[path] = entry = [];
+        }
+
+        entry[key] = value;
+    }
+
+    public void ResetEntry(string path) => Entries.Remove(path);
+}

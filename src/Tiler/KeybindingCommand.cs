@@ -1,0 +1,45 @@
+using Tiler.Config;
+
+namespace Tiler;
+
+/// <summary>
+/// `tiler doctor --install-keybindings` / `--remove-keybindings` (docs/features/keybindings.md
+/// ## Lifecycle). Conflicts are information, not a failure: the install still exits 0 so it can be
+/// scripted; only a missing media-keys schema is an error (exit 7, cli.md's "doctor found broken
+/// state" — a session without those schemas cannot register shortcuts at all).
+/// </summary>
+internal static class KeybindingCommand
+{
+    internal const string SCHEMA_MISSING =
+        "tiler: the GNOME shortcut schemas (org.gnome.settings-daemon.plugins.media-keys) are not installed; nothing was changed";
+
+    public static int Run(bool remove) =>
+        Run(GirCoreKeybindingStore.Open(), remove, Console.Out, Console.Error);
+
+    internal static int Run(IKeybindingStore? store, bool remove, TextWriter output, TextWriter error)
+    {
+        if (store is null || !store.SchemaInstalled)
+        {
+            error.WriteLine(SCHEMA_MISSING);
+            return 7;
+        }
+
+        IKeybindingManager manager = new KeybindingManager(store);
+        if (remove)
+        {
+            output.WriteLine($"removed {manager.RemoveAll().Removed.Count}");
+            return 0;
+        }
+
+        var report = manager.EnsureAll();
+        output.WriteLine($"created {report.Created.Count}");
+        output.WriteLine($"repaired {report.Repaired.Count}");
+        foreach (var conflict in report.SkippedConflicts)
+        {
+            output.WriteLine(
+                $"skipped {ConfigDefaults.Token(conflict.Position)} {conflict.Binding} — in use by {conflict.Owner}");
+        }
+
+        return 0;
+    }
+}
