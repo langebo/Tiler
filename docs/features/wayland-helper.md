@@ -70,6 +70,25 @@ gnome-shell dir. Resolution: the flatpak manifest grants
 we grant `--filesystem=~/.local/share/gnome-shell/extensions` (write) **and** the
 dconf write to `org.gnome.shell`. Documented sandbox surface (packaging/flatpak.md).
 
+## Upgrade on app update (silent when consent is standing)
+
+On the tile start path (Wayland, helper answering), the CLI compares the running
+helper's `Version` reply with the embedded compat version:
+
+- **Older helper + consent already given** → non-interactive re-extract + re-enable
+  (the same `install-helper` write path; no prompt). Runs are idempotent, so the
+  re-extract repeats on every press until the shell reloads the extension at next
+  login. Minor/patch differences log one `--verbose` line; a **major** difference
+  prints the install-helper restart instruction to stderr unconditionally (the
+  "restart UX if the extension API changed" case).
+- **Newer helper than the app** (downgraded tiler) → stderr warning, helper untouched.
+- **No consent on record** → warning as before; nothing is written without consent.
+- Unparsable version reply → warning, no write.
+
+`--dry-run` still resolves and logs the target rect and applies no window move, but
+the helper upgrade is part of the start path and does run. `doctor` reports both
+versions side by side with direction-aware remediation.
+
 ## Security posture (stated, for the consent text)
 
 The extension can move/resize/close any window (mutter power). It executes **no user
