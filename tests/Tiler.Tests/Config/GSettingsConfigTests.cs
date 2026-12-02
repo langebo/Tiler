@@ -77,7 +77,7 @@ public sealed class GSettingsConfigTests
         var config = Config(_store);
 
         Assert.Equal(new HashSet<Position> { Position.Full, Position.LeftHalf }, config.EnabledPositions);
-        Assert.Equal("", config.KeybindingFor(Position.MiddleHalf));
+        Assert.Equal("<Super><Ctrl>bracketright", config.KeybindingFor(Position.MiddleHalf));
         Assert.Equal("<Super>Return", config.KeybindingFor(Position.Full));
     }
 

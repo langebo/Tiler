@@ -25,24 +25,24 @@ position name.
 
 | Position | Default | Position | Default |
 |---|---|---|---|
-| Full | `<Super>Return` | MiddleThird | `''` |
-| LeftHalf | `<Super>Left` | RightThird | `<Super>3` |
-| MiddleHalf | `''` | LeftTwoThirds | `<Super><Ctrl>Left` |
-| RightHalf | `<Super>Right` | RightTwoThirds | `<Super><Ctrl>Right` |
-| LeftThird | `<Super>1` | LeftQuarter | `<Super><Alt>Left` |
-| RightQuarter | `<Super><Alt>Right` | | |
+| Full | `<Super><Ctrl>Return` | MiddleThird | `<Super><Ctrl>R` |
+| LeftHalf | `<Super><Ctrl>Left` | RightThird | `<Super><Ctrl>T` |
+| MiddleHalf | `<Super><Ctrl>bracketright` | LeftTwoThirds | `<Super><Ctrl>D` |
+| RightHalf | `<Super><Ctrl>Right` | RightTwoThirds | `<Super><Ctrl>F` |
+| LeftThird | `<Super><Ctrl>E` | LeftQuarter | `<Super><Ctrl>bracketleft` |
+| RightQuarter | `<Super><Ctrl>backslash` | | |
 
 Defaults are **suggestions, not claims**: on first registration the app checks whether
 the binding is already used by another entry — the built-in shortcut schemas
 (`org.gnome.settings-daemon.plugins.media-keys`, `org.gnome.desktop.wm.keybindings`,
 `org.gnome.mutter.keybindings`, `org.gnome.mutter.wayland.keybindings`,
 `org.gnome.shell.keybindings`) or another custom entry. Conflicts are skipped and
-surfaced in the dialog/doctor, never overwritten. Positions whose default is `''` are
-registered unbound, so the dialog can assign one later.
+surfaced in the dialog/doctor, never overwritten.
 
-On stock GNOME 45+ that means half the table is skipped until the user clears the
-built-in: `<Super>Left`/`Right` (mutter tiling), `<Super>1`/`3` (shell app switching) and
-`<Super><Alt>Left`/`Right` (workspace switching) are already owned by the desktop.
+The table is chosen so a stock GNOME 45+ session owns none of it — Super+Ctrl
+everything, brackets for the middle/quarter slots — so a first run installs all 11
+cleanly. The conflict machinery remains: anything the *user* has rebound still wins
+over our default.
 
 ## Lifecycle (KeybindingManager)
 

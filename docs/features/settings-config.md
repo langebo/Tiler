@@ -11,7 +11,7 @@ Storage: a native GSettings schema, installed with the app:
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `enabled-positions` | `as` | all 11 | positions whose shortcuts are registered/enabled |
-| `keybinding-<position>` | `s` (11 keys, one per position) | table from keybindings.md | Accelerator string, e.g. `'<Super>Left'` |
+| `keybinding-<position>` | `s` (11 keys, one per position) | table from keybindings.md | Accelerator string, e.g. `'<Super><Ctrl>Left'` |
 | `helper-consent-given` | `b` | `false` | Wayland helper auto-install accepted (wayland-helper.md) |
 | `helper-uuid` | `s` | built-in uuid | the extension dir the CLI installs/enables (upgrade detection itself compares the D-Bus `Version` reply, see wayland-helper.md) |
 | `log-level` | `s` | `'warn'` | `fatal|error|warn|info|debug` — stderr logging verbosity |

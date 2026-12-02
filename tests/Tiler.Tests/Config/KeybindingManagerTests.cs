@@ -72,13 +72,13 @@ public sealed class KeybindingManagerTests
     [Fact]
     public void EnsureAll_DefaultAlreadyTakenByABuiltIn_IsSkippedAndReported()
     {
-        _store.BuiltIns["switch-to-application-1"] = ["<Super>1"];
+        _store.BuiltIns["switch-to-application-1"] = ["<Super><Ctrl>E"];
 
         var report = Manager().EnsureAll();
 
         var conflict = Assert.Single(report.SkippedConflicts);
         Assert.Equal(Position.LeftThird, conflict.Position);
-        Assert.Equal("<Super>1", conflict.Binding);
+        Assert.Equal("<Super><Ctrl>E", conflict.Binding);
         Assert.Equal("switch-to-application-1", conflict.Owner);
         Assert.DoesNotContain(KeybindingManager.PathFor(Position.LeftThird), _store.Paths);
         Assert.DoesNotContain("left-third", report.Created);
@@ -89,7 +89,7 @@ public sealed class KeybindingManagerTests
     {
         _store.SetCustomPaths(["/org/gnome/settings-daemon/plugins/custom-keybindings/mine/"]);
         _store.SetEntryString("/org/gnome/settings-daemon/plugins/custom-keybindings/mine/", "name", "open-files");
-        _store.SetEntryString("/org/gnome/settings-daemon/plugins/custom-keybindings/mine/", "binding", "<Super>Return");
+        _store.SetEntryString("/org/gnome/settings-daemon/plugins/custom-keybindings/mine/", "binding", "<Super><Ctrl>Return");
 
         var report = Manager().EnsureAll();
 
@@ -99,10 +99,10 @@ public sealed class KeybindingManagerTests
     }
 
     [Fact]
-    public void EnsureAll_DefaultsOwnedByTheStockGNOMESchemas_AreSkippedAndReported()
+    public void EnsureAll_StockGNOMEBuiltIns_DontCollideWithTheNewDefaults()
     {
-        // The values a stock GNOME 45+ session ships: the shell owns the first two Super+digit
-        // slots, mutter the Super+arrow tiling keys, the desktop the Super+Alt workspace keys.
+        // The built-ins a stock GNOME 45+ session ships — the keys the old Super-only table
+        // collided with. The Super+Ctrl table is chosen to clear all of them.
         _store.BuiltIns["toggle-tiled-left"] = ["<Super>Left"];
         _store.BuiltIns["toggle-tiled-right"] = ["<Super>Right"];
         _store.BuiltIns["switch-to-application-1"] = ["<Super>1"];
@@ -112,36 +112,19 @@ public sealed class KeybindingManagerTests
 
         var report = Manager().EnsureAll();
 
-        Assert.Equal(
-            [
-                new KeybindingConflict(Position.LeftHalf, "<Super>Left", "toggle-tiled-left"),
-                new KeybindingConflict(Position.RightHalf, "<Super>Right", "toggle-tiled-right"),
-                new KeybindingConflict(Position.LeftThird, "<Super>1", "switch-to-application-1"),
-                new KeybindingConflict(Position.RightThird, "<Super>3", "switch-to-application-3"),
-                new KeybindingConflict(Position.LeftQuarter, "<Super><Alt>Left", "switch-to-workspace-left"),
-                new KeybindingConflict(Position.RightQuarter, "<Super><Alt>Right", "switch-to-workspace-right"),
-            ],
-            report.SkippedConflicts);
-        Assert.Equal(
-            ["full", "middle-half", "middle-third", "left-two-thirds", "right-two-thirds"],
-            report.Created);
-        foreach (var conflict in report.SkippedConflicts)
-        {
-            Assert.DoesNotContain(KeybindingManager.PathFor(conflict.Position), _store.Paths);
-        }
+        Assert.Equal(ConfigDefaults.Positions.Select(ConfigDefaults.Token), report.Created);
+        Assert.Empty(report.SkippedConflicts);
     }
 
     [Fact]
-    public void EnsureAll_UnboundDefault_IsCreatedWithoutScanningForConflicts()
+    public void EnsureAll_EmptyBuiltInAccelerator_BlocksNothing()
     {
-        // An entry holding the empty accelerator must not make the unbound positions look taken.
+        // An entry holding the empty accelerator must not make any position look taken.
         _store.BuiltIns["some-key"] = [""];
 
         var report = Manager().EnsureAll();
 
-        Assert.Contains("middle-half", report.Created);
-        Assert.Contains("middle-third", report.Created);
-        Assert.Equal("", _store.GetEntryString(KeybindingManager.PathFor(Position.MiddleHalf), "binding"));
+        Assert.Equal(ConfigDefaults.Positions.Select(ConfigDefaults.Token), report.Created);
         Assert.Empty(report.SkippedConflicts);
     }
 
@@ -157,13 +140,13 @@ public sealed class KeybindingManagerTests
         Assert.Contains(path, _store.Paths);
 
         manager.SetBinding(Position.LeftHalf, ConfigDefaults.Keybindings[Position.LeftHalf]);
-        Assert.Equal("<Super>Left", _store.GetEntryString(path, "binding"));
+        Assert.Equal("<Super><Ctrl>Left", _store.GetEntryString(path, "binding"));
     }
 
     [Fact]
     public void SetBinding_OnAPositionEnsureAllSkipped_ListsTheEntryTheUserAskedFor()
     {
-        _store.BuiltIns["switch-to-application-1"] = ["<Super>1"];
+        _store.BuiltIns["switch-to-application-1"] = ["<Super><Ctrl>E"];
         var manager = Manager();
         manager.EnsureAll();
 

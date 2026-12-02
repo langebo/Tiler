@@ -12,47 +12,47 @@
     </key>
 
     <key name="keybinding-full" type="s">
-      <default>'&lt;Super&gt;Return'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;Return'</default>
       <summary>Accelerator for the full-screen position</summary>
     </key>
     <key name="keybinding-left-half" type="s">
-      <default>'&lt;Super&gt;Left'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;Left'</default>
       <summary>Accelerator for the left-half position</summary>
     </key>
     <key name="keybinding-middle-half" type="s">
-      <default>''</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;bracketright'</default>
       <summary>Accelerator for the middle-half position (empty: unbound)</summary>
     </key>
     <key name="keybinding-right-half" type="s">
-      <default>'&lt;Super&gt;Right'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;Right'</default>
       <summary>Accelerator for the right-half position</summary>
     </key>
     <key name="keybinding-left-third" type="s">
-      <default>'&lt;Super&gt;1'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;E'</default>
       <summary>Accelerator for the left-third position</summary>
     </key>
     <key name="keybinding-middle-third" type="s">
-      <default>''</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;R'</default>
       <summary>Accelerator for the middle-third position (empty: unbound)</summary>
     </key>
     <key name="keybinding-right-third" type="s">
-      <default>'&lt;Super&gt;3'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;T'</default>
       <summary>Accelerator for the right-third position</summary>
     </key>
     <key name="keybinding-left-two-thirds" type="s">
-      <default>'&lt;Super&gt;&lt;Ctrl&gt;Left'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;D'</default>
       <summary>Accelerator for the left-two-thirds position</summary>
     </key>
     <key name="keybinding-right-two-thirds" type="s">
-      <default>'&lt;Super&gt;&lt;Ctrl&gt;Right'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;F'</default>
       <summary>Accelerator for the right-two-thirds position</summary>
     </key>
     <key name="keybinding-left-quarter" type="s">
-      <default>'&lt;Super&gt;&lt;Alt&gt;Left'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;bracketleft'</default>
       <summary>Accelerator for the left-quarter position</summary>
     </key>
     <key name="keybinding-right-quarter" type="s">
-      <default>'&lt;Super&gt;&lt;Alt&gt;Right'</default>
+      <default>'&lt;Super&gt;&lt;Ctrl&gt;backslash'</default>
       <summary>Accelerator for the right-quarter position</summary>
     </key>
 
