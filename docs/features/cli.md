@@ -44,7 +44,7 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 
 ## Behavior contract
 
-- **Startup path:** read `$XDG_SESSION_TYPE` → verify helper bus name → get monitors +
+- **Startup path:** read `$XDG_SESSION_TYPE` → register shortcuts (`EnsureAll()`, idempotent, silent — skipped when the GNOME shortcut schemas are absent) → verify helper bus name → get monitors +
   focused window → compute rect → apply → exit. Budget: p95 < 150 ms on an AOT binary
   (keybinding feel). Measure in CI — the probe is `tiler full` with no session bus
   (helper unavailable, so it times the startup path up to the D-Bus attempt, not a tile).
@@ -64,14 +64,17 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 
 Prints a human-readable health report: detected session type, backend name + health
 detail, helper extension status (Wayland), monitor list with work areas, GSettings
-schema installed?, keybindings registered (count + which), install channel. Non-zero
+schema installed?, keybindings registered (count), install channel. Non-zero
 exit if anything is broken. This is the supported troubleshooting entry point.
 
 The report goes to stdout, one line per subsystem with the verdict word (`ok`/`red`)
 first, so `tiler doctor > report.txt` captures it; stderr stays empty. Exit 0 when
 every row is ok, 7 when any row is red. Rows for subsystems that have not shipped yet
-(config schema, keybindings, install channel) print a fixed green "not checked — ships
-with a later release" placeholder until their checks exist.
+(install channel) print a fixed green "not checked — ships with a later release"
+placeholder until their checks exist. The keybindings row is informational:
+`keybindings: N/11 registered` is green at any N, with the `--install-keybindings`
+remediation shown only when N = 0; it is red (exit 7) only when the GNOME shortcut
+schemas are missing.
 
 `--install-keybindings` and `--remove-keybindings` are the opt-in keybinding lifecycle
 (features/keybindings.md): install prints `created N`, `repaired N` and one `skipped
