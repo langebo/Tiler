@@ -6,6 +6,20 @@ using Monitor = Tiler.Engine.Monitor;
 
 namespace Tiler.Tests;
 
+/// <summary>
+/// The eviction test launches and kills a bus of its own, so it needs the `dbus-daemon` binary even
+/// when the live user bus is usable (the DbusFact pattern, xunit 2 has no runtime skip).
+/// </summary>
+public sealed class PrivateBusFactAttribute : FactAttribute
+{
+    public PrivateBusFactAttribute()
+    {
+        Skip = HelperBus.SkipReason ?? (HelperBus.FindOnPath("dbus-daemon") is null
+            ? "no `dbus-daemon` on PATH to launch a private bus"
+            : null);
+    }
+}
+
 [Collection(HelperBusCollection.Name)]
 public sealed class WaylandBackendTests(HelperBusFixture bus)
 {
@@ -67,8 +81,74 @@ public sealed class WaylandBackendTests(HelperBusFixture bus)
     }
 
     /// <summary>
-    /// In-process only: AC2's 150 ms budget for the helper-absent path, measured over a fresh
-    /// connection each round. Whole-process spawn time is not claimed here.
+    /// Doctor's no-arg gather builds a fresh backend every 5 s refresh; sharing the connection
+    /// process-wide is what keeps that refresh from leaking a socket and a broker peer per tick.
+    /// </summary>
+    [DbusFact]
+    public async Task SecondBackendOnTheSameAddress_ReusesTheProcessConnection()
+    {
+        var first = new WaylandBackend(bus.Address);
+        var second = new WaylandBackend(bus.Address);
+
+        await first.CheckAsync();
+        await second.CheckAsync();
+
+        Assert.NotNull(first.Connection);
+        Assert.Same(first.Connection, second.Connection);
+    }
+
+    /// <summary>
+    /// The dialog refreshes every 5 s through a per-tick backend, so the cached connection is the
+    /// only thing carrying the bus between ticks: a dead cached socket would keep every later
+    /// refresh reading "name unowned" (red, "run `tiler install-helper`") until the app restarted.
+    /// The fix has two halves, each pinned separately: a dead cached socket is dropped here, on a
+    /// bus this test started and killed; a cache miss connecting on demand is what
+    /// <see cref="SecondBackendOnTheSameAddress_ReusesTheProcessConnection"/> and every other wire
+    /// test already exercise.
+    /// </summary>
+    [PrivateBusFact]
+    public async Task DeadCachedConnection_IsDroppedFromTheCache()
+    {
+        var daemon = HelperBus.FindOnPath("dbus-daemon")!;
+        var socketPath = Path.Combine(Path.GetTempPath(), $"tiler-test-bus-{Environment.ProcessId}-eviction");
+        var bus = HelperBus.LaunchPrivateBus(daemon, socketPath);
+        Assert.Null(bus.Reason);
+        try
+        {
+            var backend = new WaylandBackend(bus.Address!);
+            await backend.CheckAsync();
+            var dead = backend.Connection;
+            Assert.NotNull(dead);
+
+            Kill(bus.Pid);
+            Assert.NotNull(await dead.DisconnectedAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+
+            // The call that meets the dead socket evicts it; without eviction this still hands it back.
+            var afterDeath = new WaylandBackend(bus.Address!);
+            await afterDeath.CheckAsync();
+            Assert.Null(afterDeath.Connection);
+        }
+        finally
+        {
+            Kill(bus.Pid);
+        }
+    }
+
+    private static void Kill(int pid)
+    {
+        try
+        {
+            Process.GetProcessById(pid).Kill();
+        }
+        catch (ArgumentException)
+        {
+            // Already gone; killing twice is how both exits reach here.
+        }
+    }
+
+    /// <summary>
+    /// In-process only: AC2's 150 ms budget for the helper-absent path, measured against the
+    /// shared process connection. Whole-process spawn time is not claimed here.
     /// </summary>
     [DbusFact]
     public async Task HelperAbsent_FailurePathP95Under150ms()
