@@ -79,6 +79,13 @@ public sealed class GSettingsConfig : IConfig
     internal void SetHelperPromptLastDate(string date) =>
         Write(() => _settings.SetString(ConfigDefaults.HelperPromptLastDateKey, date));
 
+    /// <summary>
+    /// The stderr verbosity (settings-config.md `log-level`). Off <see cref="IConfig"/> like the uuid:
+    /// only `doctor` reports it.
+    /// </summary>
+    internal string LogLevel => Read(
+        () => _settings.GetString(ConfigDefaults.LogLevelKey), ConfigDefaults.LogLevel);
+
     // Unknown tokens are ignored so an older binary survives a newer schema and vice versa.
     private static HashSet<Position> ParsePositions(string[] tokens)
     {

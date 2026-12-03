@@ -18,6 +18,8 @@ internal static class ConfigDefaults
     public const string HelperUuid = "tiler@blange.dev";
     public const string HelperPromptLastDateKey = "helper-prompt-last-date";
     public const string HelperPromptLastDate = "";
+    public const string LogLevelKey = "log-level";
+    public const string LogLevel = "warn";
 
     /// <summary>Enum order, which is also the order the enabled list is written in.</summary>
     public static IReadOnlyList<Position> Positions { get; } = Enum.GetValues<Position>();

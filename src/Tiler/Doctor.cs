@@ -88,7 +88,7 @@ internal static class Doctor
         }
 
         rows.AddRange(ConfigRows(config));
-        rows.Add(KeybindingsRow(openKeybindings));
+        rows.AddRange(KeybindingsRows(openKeybindings));
         rows.Add(new DoctorRow(true, $"install channel: {NOT_YET}"));
 
         foreach (var row in rows)
@@ -125,11 +125,12 @@ internal static class Doctor
     };
 
     /// <summary>
-    /// cli.md asks for the registered count; a session without the media-keys schemas cannot register
-    /// any shortcut at all, so that is the one red case (the same fact `--install-keybindings` exits
-    /// 7 for). Conflicts are information, not breakage.
+    /// One row per position, all green: a session without the media-keys schemas cannot register any
+    /// shortcut at all, so that is the one red case (the same fact `--install-keybindings` exits 7
+    /// for). Everything else is information — conflicts included — and nothing registered is still
+    /// just `missing`, so the install remediation rides on the first row.
     /// </summary>
-    private static DoctorRow KeybindingsRow(Func<IKeybindingStore?> open)
+    private static IEnumerable<DoctorRow> KeybindingsRows(Func<IKeybindingStore?> open)
     {
         IKeybindingStore? store;
         try
@@ -143,13 +144,42 @@ internal static class Doctor
 
         if (store is not { SchemaInstalled: true })
         {
-            return new DoctorRow(false, "keybindings: GNOME shortcut schemas missing", INSTALL_KEYBINDING_SCHEMAS);
+            return [new DoctorRow(false, "keybindings: GNOME shortcut schemas missing", INSTALL_KEYBINDING_SCHEMAS)];
         }
 
-        var registered = store.GetCustomPaths().Count(path =>
-            path.StartsWith(KeybindingManager.PATH_PREFIX, StringComparison.Ordinal));
-        return new DoctorRow(true, $"keybindings: {registered}/{ConfigDefaults.Positions.Count} registered",
-            registered == 0 ? INSTALL_KEYBINDINGS : null);
+        var paths = store.GetCustomPaths();
+        var texts = new List<string>();
+        var registered = 0;
+        foreach (var position in ConfigDefaults.Positions)
+        {
+            var path = KeybindingManager.PathFor(position);
+            var token = ConfigDefaults.Token(position);
+            if (paths.Contains(path))
+            {
+                var binding = store.GetEntryString(path, KeybindingManager.BINDING_KEY);
+                var command = store.GetEntryString(path, KeybindingManager.COMMAND_KEY);
+                if (binding.Length > 0)
+                {
+                    registered++;
+                    texts.Add($"keybinding {token}: registered {binding} — {command}");
+                }
+                else
+                {
+                    // keybindings.md ## Lifecycle: an empty binding is the per-position disable.
+                    texts.Add($"keybinding {token}: disabled '' — {command}");
+                }
+
+                continue;
+            }
+
+            var fallback = ConfigDefaults.Keybindings[position];
+            texts.Add(KeybindingManager.Conflict(store, fallback) is { } owner
+                ? $"keybinding {token}: conflicting {fallback} in use by {owner}"
+                : $"keybinding {token}: missing");
+        }
+
+        return texts.Select((text, index) => new DoctorRow(true, text,
+            index == 0 && registered == 0 ? INSTALL_KEYBINDINGS : null));
     }
 
     /// <summary>
@@ -163,11 +193,11 @@ internal static class Doctor
             : new DoctorRow(false, "config schema not installed", INSTALL_SCHEMA),
         new DoctorRow(true, "config enabled-positions " + string.Join(", ",
             ConfigDefaults.Positions.Where(config.EnabledPositions.Contains).Select(ConfigDefaults.Token))),
-        .. ConfigDefaults.Positions.Select(position => new DoctorRow(true,
-            $"config keybinding-{ConfigDefaults.Token(position)} {Accelerator(config.KeybindingFor(position))}")),
+        new DoctorRow(true, $"config log-level {config.LogLevel}"),
+        new DoctorRow(true, "config helper-consent "
+            + (config.HelperConsentGiven ? "given" : "not given") + ", last prompt "
+            + (config.HelperPromptLastDate is { Length: > 0 } date ? date : "never")),
     ];
-
-    private static string Accelerator(string accelerator) => accelerator.Length == 0 ? "(unbound)" : accelerator;
 
     private static string MonitorText(Monitor monitor) =>
         $"monitor {monitor.Name} {monitor.Width}x{monitor.Height} at {monitor.X},{monitor.Y} " +
