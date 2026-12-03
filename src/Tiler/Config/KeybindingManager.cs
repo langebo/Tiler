@@ -157,9 +157,10 @@ internal sealed class KeybindingManager : IKeybindingManager
 
     /// <summary>
     /// The entry that already owns <paramref name="binding"/>, or null. Shared with `doctor`, which
-    /// reports the same conflict this manager would skip on.
+    /// reports the same conflict this manager would skip on; the dialog passes the row's own path as
+    /// <paramref name="exceptPath"/> so a binding it just wrote does not report itself as the owner.
     /// </summary>
-    internal static string? Conflict(IKeybindingStore store, string binding)
+    internal static string? Conflict(IKeybindingStore store, string binding, string? exceptPath = null)
     {
         foreach (var (name, accelerators) in store.BuiltInBindings())
         {
@@ -171,7 +172,7 @@ internal sealed class KeybindingManager : IKeybindingManager
 
         foreach (var path in store.GetCustomPaths())
         {
-            if (store.GetEntryString(path, BINDING_KEY) != binding)
+            if (path == exceptPath || store.GetEntryString(path, BINDING_KEY) != binding)
             {
                 continue;
             }

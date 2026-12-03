@@ -15,17 +15,27 @@ internal sealed class FakeGSettings : IGSettings
 
     public bool SchemaInstalled { get; set; } = true;
 
+    public event Action<string>? KeyChanged;
+
     public string GetString(string key) => Get<string>(key);
 
     public string[] GetStrv(string key) => Get<string[]>(key);
 
     public bool GetBoolean(string key) => Get<bool>(key);
 
-    public void SetString(string key, string value) => Values[key] = value;
+    public void SetString(string key, string value) => Write(key, value);
 
-    public void SetStrv(string key, string[] values) => Values[key] = values;
+    public void SetStrv(string key, string[] values) => Write(key, values);
 
-    public void SetBoolean(string key, bool value) => Values[key] = value;
+    public void SetBoolean(string key, bool value) => Write(key, value);
+
+    // The real store emits `changed` after every write; raising here keeps the notification path
+    // testable without a session bus.
+    private void Write(string key, object value)
+    {
+        Values[key] = value;
+        KeyChanged?.Invoke(key);
+    }
 
     private T Get<T>(string key)
     {

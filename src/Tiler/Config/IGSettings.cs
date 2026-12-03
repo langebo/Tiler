@@ -6,6 +6,9 @@ namespace Tiler.Config;
 /// </summary>
 internal interface IGSettings
 {
+    /// <summary>Raises the written key's name, for the dialog's refresh (settings-dialog.md ## Behavior).</summary>
+    event Action<string>? KeyChanged;
+
     bool SchemaInstalled { get; }
 
     string GetString(string key);

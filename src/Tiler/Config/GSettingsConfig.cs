@@ -29,6 +29,16 @@ public sealed class GSettingsConfig : IConfig
 
     public bool SchemaInstalled => _settings.SchemaInstalled;
 
+    /// <summary>
+    /// The dialog's refresh trigger (settings-dialog.md ## Behavior): a key changed under the
+    /// schema, whichever process wrote it.
+    /// </summary>
+    internal event Action<string>? KeyChanged
+    {
+        add => _settings.KeyChanged += value;
+        remove => _settings.KeyChanged -= value;
+    }
+
     public IReadOnlySet<Position> EnabledPositions => ParsePositions(Read(
         () => _settings.GetStrv(ConfigDefaults.EnabledPositionsKey),
         ConfigDefaults.EnabledPositions.ToArray()));

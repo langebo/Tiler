@@ -77,6 +77,12 @@ public sealed class ConfigDegradationTests
     /// <summary>D-Bus or dconf refusing the write is a broken install, not a CLI error.</summary>
     private sealed class UnwritableStore : IGSettings
     {
+        public event Action<string>? KeyChanged
+        {
+            add { }
+            remove { }
+        }
+
         public bool SchemaInstalled => true;
 
         public string GetString(string key) => "";
