@@ -63,17 +63,24 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 ## `tiler doctor`
 
 Prints a human-readable health report: detected session type, backend name + health
-detail, helper extension status (Wayland), monitor list with work areas, GSettings
-schema installed?, keybindings registered (count), install channel. Non-zero
+detail, helper extension status (Wayland), monitor list with work areas, the effective
+config values (GSettings schema installed, `log-level`, helper consent), one row per
+position for its shortcut (status, binding, command), install channel. Non-zero
 exit if anything is broken. This is the supported troubleshooting entry point.
 
 The report goes to stdout, one line per subsystem with the verdict word (`ok`/`red`)
 first, so `tiler doctor > report.txt` captures it; stderr stays empty. Exit 0 when
 every row is ok, 7 when any row is red. Rows for subsystems that have not shipped yet
 (install channel) print a fixed green "not checked — ships with a later release"
-placeholder until their checks exist. The keybindings row is informational:
-`keybindings: N/11 registered` is green at any N, with the `--install-keybindings`
-remediation shown only when N = 0; it is red (exit 7) only when the GNOME shortcut
+placeholder until their checks exist.
+
+The keybinding rows are informational and sourced from the GNOME custom entry itself:
+`keybinding <position>: registered <binding> — <command>` for an entry whose binding
+is set, `disabled '' — <command>` for a position switched off in the dialog,
+`conflicting <binding> in use by <entry>` when the default belongs to another
+shortcut, and `missing` when no entry exists. The rows are green at any count, with
+the `--install-keybindings` remediation shown once — under the first row — when no
+position is registered; the section is red (exit 7) only when the GNOME shortcut
 schemas are missing.
 
 `--install-keybindings` and `--remove-keybindings` are the opt-in keybinding lifecycle
