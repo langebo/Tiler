@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Gtk;
+using Tiler.Config;
 
 namespace Tiler.Gui;
 
@@ -24,6 +25,12 @@ internal static class DialogShell
     public static int Run(string[] args)
     {
         var cycles = ParseCycles(args);
+        // Same dependency construction as `doctor --install-keybindings`: the config layer degrades
+        // to built-in defaults without a schema, and this process is the only writer.
+        var config = new GSettingsConfig(Console.Error);
+        var store = GirCoreKeybindingStore.Open();
+        var shortcuts = new ShortcutsController(config, store,
+            new KeybindingManager(store, InstallChannels.Detect().Channel));
         var app = Application.New(APPLICATION_ID, Gio.ApplicationFlags.FlagsNone);
         var opened = 0;
 
@@ -39,7 +46,12 @@ internal static class DialogShell
             foreach (var title in SECTIONS)
             {
                 var frame = Frame.New(title);
-                Widget content = title == SECTIONS[0] ? status.Box : Label.New("no content yet");
+                Widget content = title switch
+                {
+                    "Status" => status.Box,
+                    "Shortcuts" => new ShortcutsSection(shortcuts, config).Root,
+                    _ => Label.New("no content yet"),
+                };
                 frame.SetChild(content);
                 sections.Append(frame);
             }

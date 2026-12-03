@@ -21,21 +21,30 @@ internal sealed class FakeKeybindingStore : IKeybindingStore
     /// <summary>Thrown out of <see cref="GetCustomPaths"/>, i.e. a dconf this process cannot read.</summary>
     public Exception? Failure { get; set; }
 
-    public string[] GetCustomPaths() => Failure is { } failure ? throw failure : [.. Paths];
+    public string[] GetCustomPaths()
+    {
+        RequireSchema();
+        return Failure is { } failure ? throw failure : [.. Paths];
+    }
 
     public void SetCustomPaths(string[] paths)
     {
+        RequireSchema();
         Paths.Clear();
         Paths.AddRange(paths);
     }
 
     public IReadOnlyList<KeyValuePair<string, string[]>> BuiltInBindings() => [.. BuiltIns];
 
-    public string GetEntryString(string path, string key) =>
-        Entries.TryGetValue(path, out var entry) && entry.TryGetValue(key, out var value) ? value : "";
+    public string GetEntryString(string path, string key)
+    {
+        RequireSchema();
+        return Entries.TryGetValue(path, out var entry) && entry.TryGetValue(key, out var value) ? value : "";
+    }
 
     public void SetEntryString(string path, string key, string value)
     {
+        RequireSchema();
         if (!Entries.TryGetValue(path, out var entry))
         {
             Entries[path] = entry = [];
@@ -44,5 +53,22 @@ internal sealed class FakeKeybindingStore : IKeybindingStore
         entry[key] = value;
     }
 
-    public void ResetEntry(string path) => Entries.Remove(path);
+    public void ResetEntry(string path)
+    {
+        RequireSchema();
+        Entries.Remove(path);
+    }
+
+    /// <summary>
+    /// Every entry touch on the real store without the schema is fatal — a `_root!` dereference or a
+    /// `Gio.Settings.NewWithPath` abort — so the fake fails the same way: an unguarded consumer shows
+    /// up here instead of on a user's install.
+    /// </summary>
+    private void RequireSchema()
+    {
+        if (!SchemaInstalled)
+        {
+            throw new InvalidOperationException("the media-keys schema is not installed");
+        }
+    }
 }

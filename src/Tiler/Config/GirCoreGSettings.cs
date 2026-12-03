@@ -14,6 +14,8 @@ internal sealed class GirCoreGSettings : IGSettings
 
     private GirCoreGSettings(Settings? settings) => _settings = settings;
 
+    public event Action<string>? KeyChanged;
+
     public bool SchemaInstalled => _settings is not null;
 
     public string GetString(string key) => _settings!.GetString(key);
@@ -39,6 +41,13 @@ internal sealed class GirCoreGSettings : IGSettings
     {
         Gio.Module.Initialize();
         var installed = SettingsSchemaSource.GetDefault()?.Lookup(schemaId, recursive: true) is not null;
-        return new GirCoreGSettings(installed ? Settings.New(schemaId) : null);
+        var settings = installed ? Settings.New(schemaId) : null;
+        var store = new GirCoreGSettings(settings);
+        if (settings is not null)
+        {
+            settings.OnChanged += (_, args) => store.KeyChanged?.Invoke(args.Key);
+        }
+
+        return store;
     }
 }

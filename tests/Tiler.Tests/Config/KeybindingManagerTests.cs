@@ -159,6 +159,16 @@ public sealed class KeybindingManagerTests
     }
 
     [Fact]
+    public void SetBinding_MissingSchema_IsANoOp()
+    {
+        _store.SchemaInstalled = false;
+
+        Assert.Null(Record.Exception(() => Manager().SetBinding(Position.LeftHalf, "<Super><Alt>L")));
+        Assert.Empty(_store.Paths);
+        Assert.Empty(_store.Entries);
+    }
+
+    [Fact]
     public void RemoveAll_RemovesOnlyTemplateMatchesAndLeavesForeignShortcutsUntouched()
     {
         var foreign = "/org/gnome/settings-daemon/plugins/custom-keybindings/mine/";
