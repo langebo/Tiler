@@ -17,7 +17,6 @@ internal sealed record DoctorRow(bool Ok, string Text, string? Remediation = nul
 /// </summary>
 internal static class Doctor
 {
-    private const string NOT_YET = "not checked — ships with a later release";
     private const string INSTALL_HELPER = "run `tiler install-helper`; after install a shell restart may be required";
     private const string UPDATE_TILER = "update tiler; the helper was left untouched";
     private const string ENABLE_HELPER = "run `gnome-extensions enable tiler@blange.dev`, then log out and back in";
@@ -38,7 +37,8 @@ internal static class Doctor
             Console.Out,
             // Doctor reports a missing schema as its own red row; its stderr stays empty (cli.md).
             new GSettingsConfig(TextWriter.Null),
-            GirCoreKeybindingStore.Open);
+            GirCoreKeybindingStore.Open,
+            channel: InstallChannels.Detect());
     }
 
     /// <summary>
@@ -50,9 +50,11 @@ internal static class Doctor
 
     /// <param name="shellBusName">See <see cref="ShellExtensionsProbe.ProbeAsync"/>: a wire-test seam.</param>
     /// <param name="openKeybindings">The shortcut store; `null` means the media-keys schemas are absent.</param>
+    /// <param name="channel">The install channel to report; `null` means a system install.</param>
     internal static async Task<int> RunAsync(BackendFactory backends, string? sessionType,
         string? busAddress, string dataHome, TextWriter output, GSettingsConfig config,
-        Func<IKeybindingStore?> openKeybindings, string shellBusName = ShellExtensionsProbe.SHELL_BUS_NAME)
+        Func<IKeybindingStore?> openKeybindings, string shellBusName = ShellExtensionsProbe.SHELL_BUS_NAME,
+        InstallChannelDetection? channel = null)
     {
         var rows = new List<DoctorRow>();
         var kind = SessionDetector.Resolve(sessionType);
@@ -89,7 +91,7 @@ internal static class Doctor
 
         rows.AddRange(ConfigRows(config));
         rows.AddRange(KeybindingsRows(openKeybindings));
-        rows.Add(new DoctorRow(true, $"install channel: {NOT_YET}"));
+        rows.Add(InstallChannelRow(channel ?? new InstallChannelDetection(InstallChannel.System)));
 
         foreach (var row in rows)
         {
@@ -102,6 +104,17 @@ internal static class Doctor
 
         // 7 is cli.md's "doctor found broken state"; TilerErrors inlines its exit codes the same way.
         return rows.All(row => row.Ok) ? 0 : 7;
+    }
+
+    /// <summary>
+    /// Green even when the flatpak id is not ours: a tiler started by another app's bundle still
+    /// tiles, and the row names the mismatch so the report explains the system command it writes.
+    /// </summary>
+    private static DoctorRow InstallChannelRow(InstallChannelDetection detection)
+    {
+        var text = $"installed via: {detection.Channel.ToString().ToLowerInvariant()}";
+        return new DoctorRow(true,
+            detection.Warning is { } warning ? $"{text} ({warning})" : text);
     }
 
     private static DoctorRow HelperRow(HelperReport report) => report.State switch

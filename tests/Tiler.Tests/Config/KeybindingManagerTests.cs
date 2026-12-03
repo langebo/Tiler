@@ -56,8 +56,7 @@ public sealed class KeybindingManagerTests
         Manager().EnsureAll();
         _store.SetEntryString(KeybindingManager.PathFor(Position.Full), "binding", "<Super>f");
 
-        var report = new KeybindingManager(_store, position => $"{FLATPAK_COMMAND} {ConfigDefaults.Token(position)}")
-            .EnsureAll();
+        var report = new KeybindingManager(_store, InstallChannel.Flatpak).EnsureAll();
 
         Assert.Equal(ConfigDefaults.Positions.Select(ConfigDefaults.Token), report.Repaired);
         Assert.Empty(report.Created);
@@ -207,6 +206,22 @@ public sealed class KeybindingManagerTests
     /// tile path can afford to call this every time. Manager logic only — the real dconf cost is a
     /// manual measurement, the end-to-end guard is CI's startup budget.
     /// </summary>
+    /// <summary>
+    /// The removal side of a channel switch: what the old channel created must still be ours, or the
+    /// user is left with shortcuts pointing at a binary the new install does not have.
+    /// </summary>
+    [Fact]
+    public void RemoveAll_FromTheFlatpakChannel_StillRemovesWhatTheSystemChannelCreated()
+    {
+        Manager().EnsureAll();
+
+        var report = new KeybindingManager(_store, InstallChannel.Flatpak).RemoveAll();
+
+        Assert.Equal(ConfigDefaults.Positions.Select(ConfigDefaults.Token), report.Removed);
+        Assert.Empty(_store.Paths);
+        Assert.Empty(_store.Entries);
+    }
+
     [Fact]
     public void EnsureAll_SecondRun_NoOpUnderBudget()
     {

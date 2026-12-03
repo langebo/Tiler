@@ -58,13 +58,25 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     }
 
     [Fact]
-    public async Task InstallChannelRow_PrintsTheFixedText()
+    public async Task InstalledViaRow_OnAStockSession_PrintsSystem()
     {
-        // Placeholders print green regardless of the rest of the report, so a session with no bus
-        // (one red helper row) is enough to pin their fixed text.
         var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR));
 
-        Assert.Contains("ok   install channel: not checked — ships with a later release", report);
+        Assert.Contains("ok   installed via: system", report);
+    }
+
+    /// <summary>
+    /// A foreign flatpak id still tiles, so the row stays green — it names the mismatch so the
+    /// report explains why the shortcuts hold a system command inside a bundle.
+    /// </summary>
+    [Fact]
+    public async Task InstalledViaRow_WithAForeignFlatpakId_AppendsTheMismatch()
+    {
+        var (_, report) = await RunAsync("wayland", busAddress: null,
+            new BackendFactory(wayland: () => BackendWith(ONE_MONITOR)), Config(new FakeGSettings()),
+            channel: InstallChannels.Detect("com.other.App", "/app/bin/tiler"));
+
+        Assert.Contains("ok   installed via: system ($FLATPAK_ID=com.other.App, expected dev.blange.tiler)", report);
     }
 
     [Fact]
@@ -469,7 +481,8 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
 
     /// <param name="keybindings">The registered shortcuts; a `null` store stands for absent media-keys schemas.</param>
     private async Task<(int ExitCode, string Report)> RunAsync(string? sessionType, string? busAddress,
-        BackendFactory backends, GSettingsConfig config, Func<IKeybindingStore?>? keybindings = null)
+        BackendFactory backends, GSettingsConfig config, Func<IKeybindingStore?>? keybindings = null,
+        InstallChannelDetection? channel = null)
     {
         var output = new StringWriter();
         var exitCode = await Doctor.RunAsync(
@@ -481,7 +494,8 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
             config,
             // Nothing registered unless a test says otherwise: doctor has to report it, not fix it.
             keybindings ?? (() => Keybindings(0)),
-            StubExtensionsManager.BUS_NAME);
+            StubExtensionsManager.BUS_NAME,
+            channel);
         return (exitCode, output.ToString());
     }
 

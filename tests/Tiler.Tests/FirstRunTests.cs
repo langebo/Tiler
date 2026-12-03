@@ -1,4 +1,5 @@
 using Tiler.Config;
+using Tiler.Engine;
 using Tiler.Tests.Config;
 using Xunit;
 
@@ -25,6 +26,18 @@ public sealed class FirstRunTests
             Assert.Equal(ConfigDefaults.Keybindings[position], store.GetEntryString(path, "binding"));
             Assert.Equal($"tiler {ConfigDefaults.Token(position)}", store.GetEntryString(path, "command"));
         }
+    }
+
+    [Fact]
+    public void RegisterKeybindings_InTheFlatpak_WritesTheFlatpakCommand()
+    {
+        var store = new FakeKeybindingStore();
+
+        FirstRun.RegisterKeybindings(() => store,
+            () => new InstallChannelDetection(InstallChannel.Flatpak));
+
+        Assert.Equal("flatpak run dev.blange.tiler full",
+            store.GetEntryString(KeybindingManager.PathFor(Position.Full), "command"));
     }
 
     [Fact]

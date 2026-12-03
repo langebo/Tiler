@@ -36,17 +36,20 @@ internal sealed class KeybindingManager : IKeybindingManager
     internal const string COMMAND_KEY = "command";
 
     private readonly IKeybindingStore _store;
-    private readonly Func<Position, string> _command;
+    private readonly InstallChannel _channel;
 
-    /// <param name="command">
-    /// The command line written into each entry. It is channel-specific (cli.md ## Behavior
-    /// contract), so the install-channel work supplies its own provider instead of guessing here.
+    /// <param name="channel">
+    /// The install channel in use. It decides the command line written into each entry (cli.md
+    /// ## Behavior contract), so the manager composes that line itself.
     /// </param>
-    public KeybindingManager(IKeybindingStore store, Func<Position, string>? command = null)
+    public KeybindingManager(IKeybindingStore store, InstallChannel channel = InstallChannel.System)
     {
         _store = store;
-        _command = command ?? (position => $"tiler {ConfigDefaults.Token(position)}");
+        _channel = channel;
     }
+
+    private string CommandFor(Position position) =>
+        $"{InstallChannels.CommandPrefix(_channel)} {ConfigDefaults.Token(position)}";
 
     internal static string PathFor(Position position) => $"{PATH_PREFIX}{ConfigDefaults.Token(position)}/";
 
@@ -69,9 +72,9 @@ internal sealed class KeybindingManager : IKeybindingManager
             if (paths.Contains(path))
             {
                 // The user owns `binding`; only our own command line is repaired.
-                if (_store.GetEntryString(path, COMMAND_KEY) != _command(position))
+                if (_store.GetEntryString(path, COMMAND_KEY) != CommandFor(position))
                 {
-                    _store.SetEntryString(path, COMMAND_KEY, _command(position));
+                    _store.SetEntryString(path, COMMAND_KEY, CommandFor(position));
                     repaired.Add(ConfigDefaults.Token(position));
                 }
 
@@ -89,7 +92,7 @@ internal sealed class KeybindingManager : IKeybindingManager
             _store.SetCustomPaths([.. paths]);
             _store.SetEntryString(path, NAME_KEY, NameFor(position));
             _store.SetEntryString(path, BINDING_KEY, binding);
-            _store.SetEntryString(path, COMMAND_KEY, _command(position));
+            _store.SetEntryString(path, COMMAND_KEY, CommandFor(position));
             created.Add(ConfigDefaults.Token(position));
         }
 
@@ -105,7 +108,7 @@ internal sealed class KeybindingManager : IKeybindingManager
             // An explicit binding wins over EnsureAll's conflict skip: an unlisted group is inert.
             _store.SetCustomPaths([.. paths, path]);
             _store.SetEntryString(path, NAME_KEY, NameFor(position));
-            _store.SetEntryString(path, COMMAND_KEY, _command(position));
+            _store.SetEntryString(path, COMMAND_KEY, CommandFor(position));
         }
 
         _store.SetEntryString(path, BINDING_KEY, accelerator);
@@ -125,7 +128,9 @@ internal sealed class KeybindingManager : IKeybindingManager
         {
             var path = PathFor(position);
             // Template match: an entry the user repointed at their own command is theirs, not ours.
-            if (!paths.Contains(path) || _store.GetEntryString(path, COMMAND_KEY) != _command(position))
+            if (!paths.Contains(path)
+                || !InstallChannels.IsOurCommand(_store.GetEntryString(path, COMMAND_KEY),
+                    ConfigDefaults.Token(position)))
             {
                 continue;
             }

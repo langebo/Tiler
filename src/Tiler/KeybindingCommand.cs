@@ -14,9 +14,11 @@ internal static class KeybindingCommand
         "tiler: the GNOME shortcut schemas (org.gnome.settings-daemon.plugins.media-keys) are not installed; nothing was changed";
 
     public static int Run(bool remove) =>
-        Run(GirCoreKeybindingStore.Open(), remove, Console.Out, Console.Error);
+        Run(GirCoreKeybindingStore.Open(), remove, Console.Out, Console.Error,
+            InstallChannels.Detect().Channel);
 
-    internal static int Run(IKeybindingStore? store, bool remove, TextWriter output, TextWriter error)
+    internal static int Run(IKeybindingStore? store, bool remove, TextWriter output, TextWriter error,
+        InstallChannel channel = InstallChannel.System)
     {
         if (store is null || !store.SchemaInstalled)
         {
@@ -24,7 +26,7 @@ internal static class KeybindingCommand
             return 7;
         }
 
-        IKeybindingManager manager = new KeybindingManager(store);
+        IKeybindingManager manager = new KeybindingManager(store, channel);
         if (remove)
         {
             output.WriteLine($"removed {manager.RemoveAll().Removed.Count}");

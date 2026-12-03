@@ -71,8 +71,8 @@ exit if anything is broken. This is the supported troubleshooting entry point.
 The report goes to stdout, one line per subsystem with the verdict word (`ok`/`red`)
 first, so `tiler doctor > report.txt` captures it; stderr stays empty. Exit 0 when
 every row is ok, 7 when any row is red. Rows for subsystems that have not shipped yet
-(install channel) print a fixed green "not checked — ships with a later release"
-placeholder until their checks exist.
+print a fixed green "not checked — ships with a later release" placeholder until their
+checks exist.
 
 The keybinding rows are informational and sourced from the GNOME custom entry itself:
 `keybinding <position>: registered <binding> — <command>` for an entry whose binding
