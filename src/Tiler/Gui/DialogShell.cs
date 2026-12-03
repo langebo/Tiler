@@ -5,9 +5,9 @@ using Tiler.Config;
 namespace Tiler.Gui;
 
 /// <summary>
-/// `tiler gui`: the 400×520 settings window with its four section containers
-/// (docs/features/settings-dialog.md). The only module that references GTK4, so the bindings surface
-/// stays auditable; the caller confirms <see cref="GtkProbe"/> first.
+/// `tiler gui`: the 400×520 settings window with its section containers
+/// (docs/features/settings-dialog.md); the Helper frame exists on Wayland only. GTK4 references live
+/// only in `Gui/`, so the bindings surface stays auditable; the caller confirms <see cref="GtkProbe"/> first.
 /// </summary>
 internal static class DialogShell
 {
@@ -31,6 +31,19 @@ internal static class DialogShell
         var store = GirCoreKeybindingStore.Open();
         var shortcuts = new ShortcutsController(config, store,
             new KeybindingManager(store, InstallChannels.Detect().Channel));
+
+        // The Helper frame runs `install-helper`'s own seams; only this process's config and bus are
+        // filled in. The shell store opens on first install, so an X11 run never touches it.
+        var shell = new Lazy<IGSettings>(() => GirCoreGSettings.Open(HelperInstall.SHELL_SCHEMA_ID));
+        HelperInstallSeams HelperSeams() => new()
+        {
+            SessionType = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"),
+            DataHome = Doctor.DataHome(),
+            Config = new(() => config),
+            Shell = shell,
+            BusAddress = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS"),
+        };
+
         var app = Application.New(APPLICATION_ID, Gio.ApplicationFlags.FlagsNone);
         var opened = 0;
 
@@ -38,6 +51,9 @@ internal static class DialogShell
         {
             var index = ++opened;
             var status = new StatusSection();
+            var helper = HelperController.Visible(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"))
+                ? new HelperSection(new HelperController(config, HelperSeams), config)
+                : null;
 
             var sections = Box.New(Orientation.Vertical, 12);
             sections.SetMarginTop(12);
@@ -45,13 +61,20 @@ internal static class DialogShell
             sections.SetMarginEnd(12);
             foreach (var title in SECTIONS)
             {
-                var frame = Frame.New(title);
-                Widget content = title switch
+                Widget? content = title switch
                 {
                     "Status" => status.Box,
                     "Shortcuts" => new ShortcutsSection(shortcuts, config).Root,
+                    // No frame at all off Wayland: the helper is not a problem there.
+                    "Helper" => helper?.Root,
                     _ => Label.New("no content yet"),
                 };
+                if (content is null)
+                {
+                    continue;
+                }
+
+                var frame = Frame.New(title);
                 frame.SetChild(content);
                 sections.Append(frame);
             }
@@ -86,6 +109,7 @@ internal static class DialogShell
                             if (rows is not null)
                             {
                                 status.Render(StatusModel.Compose(rows));
+                                helper?.Render(rows);
                             }
 
                             gathering = false;
