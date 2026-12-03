@@ -75,7 +75,7 @@ internal static class HelperBus
     /// environment for a socket path and refuses to start where that is unset (CI). The print flags
     /// also take an optional file descriptor, so a bare `--print-pid` would be eaten as the address's
     /// descriptor argument; both are pinned to stdout, which is what this reads. The path is a
-    /// parameter because the eviction test restarts a bus it owns.
+    /// parameter because the eviction test owns the bus it kills.
     /// </summary>
     internal static BusResolution LaunchPrivateBus(string daemon, string socketPath)
     {

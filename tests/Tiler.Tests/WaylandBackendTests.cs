@@ -7,8 +7,8 @@ using Monitor = Tiler.Engine.Monitor;
 namespace Tiler.Tests;
 
 /// <summary>
-/// The eviction test launches, kills and relaunches a bus of its own, so it needs the `dbus-daemon`
-/// binary even when the live user bus is usable (the DbusFact pattern, xunit 2 has no runtime skip).
+/// The eviction test launches and kills a bus of its own, so it needs the `dbus-daemon` binary even
+/// when the live user bus is usable (the DbusFact pattern, xunit 2 has no runtime skip).
 /// </summary>
 public sealed class PrivateBusFactAttribute : FactAttribute
 {
@@ -99,12 +99,15 @@ public sealed class WaylandBackendTests(HelperBusFixture bus)
 
     /// <summary>
     /// The dialog refreshes every 5 s through a per-tick backend, so the cached connection is the
-    /// only thing carrying the bus between ticks: after a session-bus restart a dead cached socket
-    /// would keep every later refresh reading "name unowned" (red, "run `tiler install-helper`")
-    /// until the app restarted. Only a bus this test started is a bus it may kill.
+    /// only thing carrying the bus between ticks: a dead cached socket would keep every later
+    /// refresh reading "name unowned" (red, "run `tiler install-helper`") until the app restarted.
+    /// The fix has two halves, each pinned separately: a dead cached socket is dropped here, on a
+    /// bus this test started and killed; a cache miss connecting on demand is what
+    /// <see cref="SecondBackendOnTheSameAddress_ReusesTheProcessConnection"/> and every other wire
+    /// test already exercise.
     /// </summary>
     [PrivateBusFact]
-    public async Task DeadCachedConnection_IsDroppedAndReconnected()
+    public async Task DeadCachedConnection_IsDroppedFromTheCache()
     {
         var daemon = HelperBus.FindOnPath("dbus-daemon")!;
         var socketPath = Path.Combine(Path.GetTempPath(), $"tiler-test-bus-{Environment.ProcessId}-eviction");
@@ -124,23 +127,6 @@ public sealed class WaylandBackendTests(HelperBusFixture bus)
             var afterDeath = new WaylandBackend(bus.Address!);
             await afterDeath.CheckAsync();
             Assert.Null(afterDeath.Connection);
-
-            // Same address, new daemon: the next call has to reconnect on its own.
-            File.Delete(socketPath);
-            var restarted = HelperBus.LaunchPrivateBus(daemon, socketPath);
-            Assert.Null(restarted.Reason);
-            try
-            {
-                var healed = new WaylandBackend(bus.Address!);
-                await healed.CheckAsync();
-
-                Assert.NotNull(healed.Connection);
-                Assert.NotSame(dead, healed.Connection);
-            }
-            finally
-            {
-                Kill(restarted.Pid);
-            }
         }
         finally
         {
