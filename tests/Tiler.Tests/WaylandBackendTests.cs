@@ -84,6 +84,71 @@ public sealed class WaylandBackendTests(HelperBusFixture bus)
     }
 
     /// <summary>
+    /// The dialog refreshes every 5 s through a per-tick backend, so the cached connection is the
+    /// only thing carrying the bus between ticks: after a session-bus restart a dead cached socket
+    /// would keep every later refresh reading "name unowned" (red, "run `tiler install-helper`")
+    /// until the app restarted. Only a bus this test started is a bus it may kill.
+    /// </summary>
+    [DbusFact]
+    public async Task DeadCachedConnection_IsDroppedAndReconnected()
+    {
+        var daemon = HelperBus.FindOnPath("dbus-daemon")
+            ?? throw new InvalidOperationException(
+                "no `dbus-daemon` on PATH: this test kills and restarts the bus it talks to");
+        var socketPath = Path.Combine(Path.GetTempPath(), $"tiler-test-bus-{Environment.ProcessId}-eviction");
+        var bus = HelperBus.LaunchPrivateBus(daemon, socketPath);
+        Assert.Null(bus.Reason);
+        try
+        {
+            var backend = new WaylandBackend(bus.Address!);
+            await backend.CheckAsync();
+            var dead = backend.Connection;
+            Assert.NotNull(dead);
+
+            Kill(bus.Pid);
+            Assert.NotNull(await dead.DisconnectedAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+
+            // The call that meets the dead socket evicts it; without eviction this still hands it back.
+            var afterDeath = new WaylandBackend(bus.Address!);
+            await afterDeath.CheckAsync();
+            Assert.Null(afterDeath.Connection);
+
+            // Same address, new daemon: the next call has to reconnect on its own.
+            File.Delete(socketPath);
+            var restarted = HelperBus.LaunchPrivateBus(daemon, socketPath);
+            Assert.Null(restarted.Reason);
+            try
+            {
+                var healed = new WaylandBackend(bus.Address!);
+                await healed.CheckAsync();
+
+                Assert.NotNull(healed.Connection);
+                Assert.NotSame(dead, healed.Connection);
+            }
+            finally
+            {
+                Kill(restarted.Pid);
+            }
+        }
+        finally
+        {
+            Kill(bus.Pid);
+        }
+    }
+
+    private static void Kill(int pid)
+    {
+        try
+        {
+            Process.GetProcessById(pid).Kill();
+        }
+        catch (ArgumentException)
+        {
+            // Already gone; killing twice is how both exits reach here.
+        }
+    }
+
+    /// <summary>
     /// In-process only: AC2's 150 ms budget for the helper-absent path, measured against the
     /// shared process connection. Whole-process spawn time is not claimed here.
     /// </summary>

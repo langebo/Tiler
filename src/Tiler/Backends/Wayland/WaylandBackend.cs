@@ -23,11 +23,12 @@ internal sealed class WaylandBackend : IWindowBackend
     internal const string OBJECT_PATH = "/dev/blange/Tiler";
 
     // Doctor's no-arg gather builds a backend per refresh, so sharing has to outlive the instance.
+    // A cached connection that dies is dropped by Forget, so a restarted session bus heals without
+    // a process restart.
     private static readonly Dictionary<string, Connection> Connections = new(StringComparer.Ordinal);
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     private readonly string? _address;
-    private Connection? _connection;
 
     /// <param name="address">`null` → read `$DBUS_SESSION_BUS_ADDRESS` on first use.</param>
     public WaylandBackend(string? address = null)
@@ -37,19 +38,41 @@ internal sealed class WaylandBackend : IWindowBackend
 
     public string Name => "wayland";
 
-    /// <summary>Exposed so a test can pin that two instances share one connection.</summary>
-    internal Connection? Connection => _connection;
+    /// <summary>
+    /// Exposed so a test can pin that two instances share one connection, and that a dead one is
+    /// dropped: the cached entry for this backend's address, never an instance snapshot.
+    /// </summary>
+    internal Connection? Connection
+    {
+        get
+        {
+            if (BusAddress is not { Length: > 0 } address)
+            {
+                return null;
+            }
+
+            Gate.Wait();
+            try
+            {
+                return Connections.TryGetValue(address, out var shared) ? shared : null;
+            }
+            finally
+            {
+                Gate.Release();
+            }
+        }
+    }
 
     public async Task<IReadOnlyList<Monitor>> GetMonitorsAsync()
     {
-        var helper = await HelperAsync().ConfigureAwait(false);
+        var (_, helper) = await HelperAsync().ConfigureAwait(false);
         var json = await helper.GetMonitorsAsync().ConfigureAwait(false);
         return MonitorsFrom(json);
     }
 
     public async Task<FocusResult?> GetFocusedWindowAsync()
     {
-        var helper = await HelperAsync().ConfigureAwait(false);
+        var (_, helper) = await HelperAsync().ConfigureAwait(false);
         var json = await helper.ListAsync().ConfigureAwait(false);
         // `List` carries the monitor and client geometry that `GetFocused → (u s)` lacks.
         var focused = WindowsFrom(json).FirstOrDefault(window => window.Focused);
@@ -61,7 +84,7 @@ internal sealed class WaylandBackend : IWindowBackend
 
     public async Task ApplyRectangleAsync(ulong windowId, TileRect rect)
     {
-        var helper = await HelperAsync().ConfigureAwait(false);
+        var (connection, helper) = await HelperAsync().ConfigureAwait(false);
         try
         {
             await helper.MoveResizeAsync((uint)windowId, rect.X, rect.Y,
@@ -73,6 +96,7 @@ internal sealed class WaylandBackend : IWindowBackend
         }
         catch (DisconnectedException)
         {
+            await ForgetAsync(connection).ConfigureAwait(false);
             throw new ApplyFailed(windowId, rect, "session bus disconnected during the call");
         }
     }
@@ -111,11 +135,6 @@ internal sealed class WaylandBackend : IWindowBackend
     // Cached connections are never disposed: they live as long as the process (they always did).
     private async Task<Connection> ConnectionAsync()
     {
-        if (_connection is not null)
-        {
-            return _connection;
-        }
-
         if (BusAddress is not { Length: > 0 } address)
         {
             throw new HelperUnavailable(BUS_NAME, REMEDIATION);
@@ -126,7 +145,7 @@ internal sealed class WaylandBackend : IWindowBackend
         {
             if (Connections.TryGetValue(address, out var shared))
             {
-                return _connection = shared;
+                return shared;
             }
 
             var connection = new Connection(address);
@@ -136,13 +155,13 @@ internal sealed class WaylandBackend : IWindowBackend
             }
             catch (Exception error) when (error is ConnectException or DisconnectedException)
             {
-                // Never cached: the next call is free to reconnect once the bus is back.
+                // Never cached, so the next call retries the connect on its own.
                 connection.Dispose();
                 throw new HelperUnavailable(BUS_NAME, REMEDIATION);
             }
 
             Connections[address] = connection;
-            return _connection = connection;
+            return connection;
         }
         finally
         {
@@ -150,7 +169,32 @@ internal sealed class WaylandBackend : IWindowBackend
         }
     }
 
-    private async Task<DevBlangeTiler> HelperAsync()
+    /// <summary>
+    /// Drops the cache entries holding a connection that reported <c>DisconnectedException</c>, so
+    /// the next <see cref="ConnectionAsync"/> opens a fresh one instead of handing the dead socket
+    /// back. A connection the cache never held (install-helper's own) matches nothing.
+    /// </summary>
+    private static async Task ForgetAsync(Connection connection)
+    {
+        await Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var dead = Connections
+                .Where(entry => ReferenceEquals(entry.Value, connection))
+                .Select(entry => entry.Key)
+                .ToArray();
+            foreach (var address in dead)
+            {
+                Connections.Remove(address);
+            }
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    private async Task<(Connection Connection, DevBlangeTiler Helper)> HelperAsync()
     {
         var connection = await ConnectionAsync().ConfigureAwait(false);
         if (await NameOwnerAsync(connection).ConfigureAwait(false) is null)
@@ -158,7 +202,7 @@ internal sealed class WaylandBackend : IWindowBackend
             throw new HelperUnavailable(BUS_NAME, REMEDIATION);
         }
 
-        return new DevBlangeTiler(connection, BUS_NAME, OBJECT_PATH);
+        return (connection, new DevBlangeTiler(connection, BUS_NAME, OBJECT_PATH));
     }
 
     /// <summary>Shared with install-helper's verify poll; both ask the daemon for the same answer.</summary>
@@ -175,6 +219,9 @@ internal sealed class WaylandBackend : IWindowBackend
         }
         catch (DisconnectedException)
         {
+            // The bus went away under this connection; the caller reads null as "name unowned",
+            // which for a dead socket means the same red row until the next call reconnects.
+            await ForgetAsync(connection).ConfigureAwait(false);
             return null;
         }
 

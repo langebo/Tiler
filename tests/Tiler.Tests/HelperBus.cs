@@ -40,7 +40,8 @@ internal static class HelperBus
 
         if (FindOnPath("dbus-daemon") is { } daemon)
         {
-            var launched = LaunchPrivateBus(daemon);
+            var launched = LaunchPrivateBus(daemon,
+                Path.Combine(Path.GetTempPath(), $"tiler-test-bus-{Environment.ProcessId}"));
             if (launched.Reason is null)
             {
                 return launched;
@@ -73,11 +74,11 @@ internal static class HelperBus
     /// A private bus gets an explicit listen address: without one, `dbus-daemon --session` asks the
     /// environment for a socket path and refuses to start where that is unset (CI). The print flags
     /// also take an optional file descriptor, so a bare `--print-pid` would be eaten as the address's
-    /// descriptor argument; both are pinned to stdout, which is what this reads.
+    /// descriptor argument; both are pinned to stdout, which is what this reads. The path is a
+    /// parameter because the eviction test restarts a bus it owns.
     /// </summary>
-    private static BusResolution LaunchPrivateBus(string daemon)
+    internal static BusResolution LaunchPrivateBus(string daemon, string socketPath)
     {
-        var socketPath = Path.Combine(Path.GetTempPath(), $"tiler-test-bus-{Environment.ProcessId}");
         var startInfo = new ProcessStartInfo(daemon)
         {
             RedirectStandardOutput = true,
