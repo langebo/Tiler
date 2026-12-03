@@ -18,7 +18,9 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   # Soft budget for the published Native AOT binary, per RID. Over-budget only emits a
   # warning; raise this number (bytes) when the growth is reviewed and accepted.
-  AOT_SIZE_BUDGET_BYTES: 8388608
+  # 12 MiB: raised from 8 MiB for the `tiler gui` scaffold (GirCore GTK4 glue, +1.2 MiB on
+  # linux-x64), reviewed growth per docs/features/settings-dialog.md § M0 spike result.
+  AOT_SIZE_BUDGET_BYTES: 12582912
   # Startup path budget from docs/features/cli.md: p95 < 150 ms on the AOT binary.
   STARTUP_BUDGET_MS: 150
   # Recorded from the first green run; 0 keeps the warn-only regression check inert.
@@ -151,4 +153,88 @@ jobs:
           if [ "$bytes" -gt "$AOT_SIZE_BUDGET_BYTES" ]; then
             echo "::warning title=AOT binary over soft budget::${{ matrix.rid }} is $bytes B ($mib MiB), over the $AOT_SIZE_BUDGET_BYTES B soft budget. Not a failure — raise AOT_SIZE_BUDGET_BYTES in ci.yml when the growth is accepted."
           fi
+
+  gui:
+    name: gui (${{ matrix.rid }})
+    # The GTK4 settings window needs the desktop library plus a display: `libgtk-4-1` for the
+    # window itself, `xvfb` for the headless X server, `strace` for the CLI-purity check.
+    # docs/features/settings-dialog.md § M0 spike result has the spike numbers these replace.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ matrix.rid }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ matrix.rid }}-
+      - name: install GTK4 + Xvfb + strace
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-1 xvfb strace
+      - name: publish (${{ matrix.rid }})
+        run: dotnet publish src/Tiler/Tiler.csproj -c Release -r ${{ matrix.rid }} -o out
+      # The scaffold stability run from the spike, now against the shipped subcommand.
+      - name: stability (50 open/close cycles)
+        run: |
+          set -euo pipefail
+          xvfb-run -a ./out/tiler gui --cycles 50 | tee gui-cycles.txt
+          grep -q 'first-frame-ms' gui-cycles.txt
+      # The CLI path must not load GTK at all: `tiler gui` is the only command that may.
+      # Exit 2/3 are completed startups without a session bus, same as the startup budget.
+      - name: CLI path does not open libgtk-4
+        run: |
+          set -euo pipefail
+          export XDG_SESSION_TYPE=wayland
+          unset DBUS_SESSION_BUS_ADDRESS || true
+          status=0
+          strace -f -e trace=openat ./out/tiler full > /dev/null 2> cli-trace.txt || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ] && [ "$status" -ne 3 ]; then
+            echo "::error title=CLI purity::tiler full exited $status"
+            exit 1
+          fi
+          opens=$(grep -c 'libgtk-4' cli-trace.txt || true)
+          echo "CLI path opens of libgtk-4: $opens" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$opens" -ne 0 ]; then
+            grep 'libgtk-4' cli-trace.txt
+            echo "::error title=CLI purity::tiler full opened libgtk-4; the GTK module is not lazy"
+            exit 1
+          fi
+      # Without GTK4 the probe must print the notice and exit 8, never the exit-134 abort
+      # (settings-dialog.md). The bind mount hides the library inside a private mount namespace,
+      # so nothing outside this step sees the masked file.
+      - name: missing GTK4 prints the notice and exits 8
+        run: |
+          set -euo pipefail
+          lib=$(dpkg -L libgtk-4-1 | grep -m1 '/libgtk-4\.so\.1$')
+          echo "masking $lib"
+          status=0
+          output=$(sudo unshare -m bash -c "mount --bind /dev/null '$lib'; ./out/tiler gui" 2>&1) || status=$?
+          echo "$output"
+          test "$status" -eq 8
+          grep -q 'GUI not available' <<< "$output"
+      - name: record first frame + binary size
+        run: |
+          set -euo pipefail
+          first=$(awk '/first-frame-ms/ { print $2 }' gui-cycles.txt)
+          bytes=$(stat -c%s out/tiler)
+          mib=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')
+          {
+            echo "### GUI scaffold (warn-only)"
+            echo ""
+            echo "| RID | first frame | binary | soft budget |"
+            echo "|---|---|---|---|"
+            echo "| ${{ matrix.rid }} | $first ms (target < 500 ms) | $mib MiB ($bytes B) | $AOT_SIZE_BUDGET_BYTES B |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
