@@ -6,6 +6,20 @@ using Monitor = Tiler.Engine.Monitor;
 
 namespace Tiler.Tests;
 
+/// <summary>
+/// The eviction test launches, kills and relaunches a bus of its own, so it needs the `dbus-daemon`
+/// binary even when the live user bus is usable (the DbusFact pattern, xunit 2 has no runtime skip).
+/// </summary>
+public sealed class PrivateBusFactAttribute : FactAttribute
+{
+    public PrivateBusFactAttribute()
+    {
+        Skip = HelperBus.SkipReason ?? (HelperBus.FindOnPath("dbus-daemon") is null
+            ? "no `dbus-daemon` on PATH to launch a private bus"
+            : null);
+    }
+}
+
 [Collection(HelperBusCollection.Name)]
 public sealed class WaylandBackendTests(HelperBusFixture bus)
 {
@@ -89,12 +103,10 @@ public sealed class WaylandBackendTests(HelperBusFixture bus)
     /// would keep every later refresh reading "name unowned" (red, "run `tiler install-helper`")
     /// until the app restarted. Only a bus this test started is a bus it may kill.
     /// </summary>
-    [DbusFact]
+    [PrivateBusFact]
     public async Task DeadCachedConnection_IsDroppedAndReconnected()
     {
-        var daemon = HelperBus.FindOnPath("dbus-daemon")
-            ?? throw new InvalidOperationException(
-                "no `dbus-daemon` on PATH: this test kills and restarts the bus it talks to");
+        var daemon = HelperBus.FindOnPath("dbus-daemon")!;
         var socketPath = Path.Combine(Path.GetTempPath(), $"tiler-test-bus-{Environment.ProcessId}-eviction");
         var bus = HelperBus.LaunchPrivateBus(daemon, socketPath);
         Assert.Null(bus.Reason);
