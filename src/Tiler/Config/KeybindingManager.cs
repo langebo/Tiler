@@ -32,8 +32,8 @@ internal sealed class KeybindingManager : IKeybindingManager
 {
     internal const string PATH_PREFIX = "/org/gnome/settings-daemon/plugins/custom-keybindings/tiler-";
     private const string NAME_KEY = "name";
-    private const string BINDING_KEY = "binding";
-    private const string COMMAND_KEY = "command";
+    internal const string BINDING_KEY = "binding";
+    internal const string COMMAND_KEY = "command";
 
     private readonly IKeybindingStore _store;
     private readonly Func<Position, string> _command;
@@ -79,7 +79,7 @@ internal sealed class KeybindingManager : IKeybindingManager
             }
 
             var binding = ConfigDefaults.Keybindings[position];
-            if (binding.Length > 0 && Conflict(binding) is { } owner)
+            if (binding.Length > 0 && Conflict(_store, binding) is { } owner)
             {
                 conflicts.Add(new KeybindingConflict(position, binding, owner));
                 continue;
@@ -150,9 +150,13 @@ internal sealed class KeybindingManager : IKeybindingManager
         return new KeybindingRemovalReport(removed);
     }
 
-    private string? Conflict(string binding)
+    /// <summary>
+    /// The entry that already owns <paramref name="binding"/>, or null. Shared with `doctor`, which
+    /// reports the same conflict this manager would skip on.
+    /// </summary>
+    internal static string? Conflict(IKeybindingStore store, string binding)
     {
-        foreach (var (name, accelerators) in _store.BuiltInBindings())
+        foreach (var (name, accelerators) in store.BuiltInBindings())
         {
             if (accelerators.Contains(binding))
             {
@@ -160,14 +164,14 @@ internal sealed class KeybindingManager : IKeybindingManager
             }
         }
 
-        foreach (var path in _store.GetCustomPaths())
+        foreach (var path in store.GetCustomPaths())
         {
-            if (_store.GetEntryString(path, BINDING_KEY) != binding)
+            if (store.GetEntryString(path, BINDING_KEY) != binding)
             {
                 continue;
             }
 
-            return _store.GetEntryString(path, NAME_KEY) is { Length: > 0 } name ? name : path;
+            return store.GetEntryString(path, NAME_KEY) is { Length: > 0 } name ? name : path;
         }
 
         return null;

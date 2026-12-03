@@ -38,6 +38,25 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         Assert.DoesNotContain("red  ", report);
     }
 
+    /// <summary>
+    /// AC2: the all-healthy report has to fit one terminal screen, so no subsystem gets filler rows.
+    /// Three monitors plus the one unregistered-shortcut remediation is the worst case within the
+    /// format.
+    /// </summary>
+    [DbusFact]
+    public async Task AllGreenReport_FitsOneTerminalScreenAtThreeMonitors()
+    {
+        InstallHelperDirectory();
+        await using var manager = await StubExtensionsManager.StartAsync(bus.Address);
+        await using var helper = await StubHelper.StartAsync(bus.Address);
+
+        var (exitCode, report) = await RunAsync("wayland", bus.Address, BackendWith(THREE_MONITORS));
+
+        Assert.Equal(0, exitCode);
+        var lines = report.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.True(lines.Length <= 25, $"{lines.Length} lines:\n{report}");
+    }
+
     [Fact]
     public async Task InstallChannelRow_PrintsTheFixedText()
     {
@@ -49,24 +68,61 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
     }
 
     [Fact]
-    public async Task KeybindingsPartiallyRegistered_GreenRowCountsThem()
+    public async Task KeybindingsPartiallyRegistered_PrintsEachPositionWithItsBindingAndCommand()
     {
         var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
             Config(new FakeGSettings()), () => Keybindings(3));
 
-        Assert.Contains("ok   keybindings: 3/11 registered", report);
+        Assert.Contains("ok   keybinding full: registered <Super><Ctrl>Return — tiler full", report);
+        Assert.Contains("ok   keybinding left-half: registered <Super><Ctrl>Left — tiler left-half", report);
+        Assert.Contains("ok   keybinding middle-half: registered <Super><Ctrl>bracketright — tiler middle-half", report);
+        Assert.Contains("ok   keybinding right-half: missing", report);
         Assert.DoesNotContain("--install-keybindings", report);
     }
 
     /// <summary>Nothing registered is green and still actionable: the one case with a remediation.</summary>
     [Fact]
-    public async Task KeybindingsNoneRegistered_GreenRowWithTheInstallRemediation()
+    public async Task KeybindingsNoneRegistered_GreenRowsWithTheInstallRemediationOnTheFirst()
     {
         var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
             Config(new FakeGSettings()), () => Keybindings(0));
 
-        Assert.Contains("ok   keybindings: 0/11 registered", report);
-        Assert.Contains("  → run `tiler doctor --install-keybindings`", report);
+        Assert.Contains("ok   keybinding full: missing\n  → run `tiler doctor --install-keybindings`", report);
+        Assert.Equal(report.IndexOf("--install-keybindings", StringComparison.Ordinal),
+            report.LastIndexOf("--install-keybindings", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// AC1's scripted fixture: one report carrying all four renderings — a registered entry, a
+    /// position disabled with an empty binding, a default another shortcut already owns, and a
+    /// position that was never registered.
+    /// </summary>
+    [Fact]
+    public async Task KeybindingsFixture_RendersRegisteredDisabledConflictingAndMissing()
+    {
+        var store = new FakeKeybindingStore();
+        var registered = KeybindingManager.PathFor(Position.Full);
+        var disabled = KeybindingManager.PathFor(Position.LeftHalf);
+        store.SetCustomPaths([registered, disabled]);
+        store.SetEntryString(registered, "name", "tiler-full");
+        store.SetEntryString(registered, "binding", "<Super><Ctrl>Return");
+        store.SetEntryString(registered, "command", "tiler full");
+        // keybindings.md ## Lifecycle: disabling a position writes an empty binding, not a removal.
+        store.SetEntryString(disabled, "name", "tiler-left-half");
+        store.SetEntryString(disabled, "binding", "");
+        store.SetEntryString(disabled, "command", "tiler left-half");
+        // LeftThird is unlisted and its default is taken by a built-in shortcut.
+        store.BuiltIns["switch-applications"] = ["<Super><Ctrl>E"];
+
+        var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR),
+            Config(new FakeGSettings()), () => store);
+
+        Assert.Contains("ok   keybinding full: registered <Super><Ctrl>Return — tiler full", report);
+        Assert.Contains("ok   keybinding left-half: disabled '' — tiler left-half", report);
+        Assert.Contains("ok   keybinding left-third: conflicting <Super><Ctrl>E in use by switch-applications",
+            report);
+        Assert.Contains("ok   keybinding right-half: missing", report);
+        Assert.DoesNotContain("red  keybinding", report);
     }
 
     /// <summary>
@@ -97,8 +153,23 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
 
         Assert.Contains("ok   config schema dev.blange.tiler", report);
         Assert.Contains("ok   config enabled-positions " + string.Join(", ", ConfigDefaults.EnabledPositions), report);
-        Assert.Contains("ok   config keybinding-full <Super><Ctrl>Return", report);
-        Assert.Contains("ok   config keybinding-middle-half <Super><Ctrl>bracketright", report);
+        Assert.Contains("ok   config log-level warn", report);
+        Assert.Contains("ok   config helper-consent not given, last prompt never", report);
+    }
+
+    /// <summary>settings-config.md: `doctor` prints the effective values, not the defaults.</summary>
+    [Fact]
+    public async Task ConfigRows_PrintTheStoredLogLevelAndConsentState()
+    {
+        var store = new FakeGSettings();
+        store.Values[ConfigDefaults.LogLevelKey] = "debug";
+        store.Values[ConfigDefaults.HelperConsentKey] = true;
+        store.Values[ConfigDefaults.HelperPromptLastDateKey] = "2026-02-14";
+
+        var (_, report) = await RunAsync("wayland", busAddress: null, BackendWith(ONE_MONITOR), Config(store));
+
+        Assert.Contains("ok   config log-level debug", report);
+        Assert.Contains("ok   config helper-consent given, last prompt 2026-02-14", report);
     }
 
     /// <summary>
@@ -116,7 +187,8 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
         Assert.Equal(7, exitCode);
         Assert.Contains("red  config schema not installed", report);
         Assert.Contains("  → install the GSettings schema: copy dev.blange.tiler.gschema.xml", report);
-        Assert.Contains("ok   config keybinding-full <Super><Ctrl>Return", report);
+        Assert.Contains("ok   config log-level warn", report);
+        Assert.Contains("ok   config helper-consent not given, last prompt never", report);
         Assert.Contains("ok   config enabled-positions " + string.Join(", ", ConfigDefaults.EnabledPositions), report);
     }
 
@@ -347,6 +419,13 @@ public sealed class DoctorReportTests(HelperBusFixture bus) : IDisposable
 
     private static readonly Monitor[] ONE_MONITOR =
         [new Monitor(0, 0, 0, 1920, 1080, 0, 32, 1920, 1048, "eDP-1")];
+
+    private static readonly Monitor[] THREE_MONITORS =
+    [
+        new Monitor(0, 0, 0, 1920, 1080, 0, 32, 1920, 1048, "eDP-1"),
+        new Monitor(1, 1920, 0, 2560, 1440, 1920, 32, 2560, 1408, "DP-1"),
+        new Monitor(2, 4480, 0, 1920, 1080, 4480, 32, 1920, 1048, "HDMI-1"),
+    ];
 
     private const string STUB_MONITORS_JSON = """
         [{"id": 0, "x": 0, "y": 0, "width": 1920, "height": 1080, "workX": 0, "workY": 32, "workW": 1920, "workH": 1048, "name": "eDP-1"}]
