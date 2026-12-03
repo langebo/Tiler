@@ -13,7 +13,7 @@ namespace Tiler.Gui;
 internal sealed class ShortcutsSection
 {
     private const uint ESCAPE_KEYVAL = 0xff1b;
-    private const string HINT = "hold Ctrl, Alt or Super with a key";
+    private const string HINT = "use Ctrl, Alt or Super with a supported key, such as a letter, digit or arrow";
     private const string DISABLED = "Disabled";
     private const string AMBER_DOT = "<span foreground=\"#e5a50a\">●</span>";
 

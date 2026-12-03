@@ -182,6 +182,35 @@ public sealed class ShortcutsControllerTests
         Assert.Equal(ConfigDefaults.Keybindings[Position.Full], Config().KeybindingFor(Position.Full));
     }
 
+    /// <summary>
+    /// An install without GNOME's media-keys schemas: touching an entry is a fatal GLib error, so the
+    /// section must degrade to "not installed" like every other store caller instead of aborting the
+    /// dialog before its first frame (config-layer equivalent: ConfigDegradationTests).
+    /// </summary>
+    [Fact]
+    public void MissingSchema_RendersDisabledRowsAndEveryActionIsANoOp()
+    {
+        _store.SchemaInstalled = false;
+        var controller = Controller();
+
+        Assert.All(controller.Refresh(),
+            row => Assert.Equal(new ShortcutsRowState(row.Position, false, "", null), row));
+
+        Assert.All(
+        [
+            controller.Toggle(Position.LeftHalf, enabled: true),
+            controller.Capture(Position.LeftHalf, "<Super><Alt>L"),
+            controller.Clear(Position.Full),
+        ], row => Assert.Equal(new ShortcutsRowState(row.Position, false, "", null), row));
+        Assert.Empty(controller.ResetToDefaults());
+        Assert.Empty(controller.RemoveAll().Removed);
+
+        // No write either: nothing to the GNOME store, and no record that would leave a switch lying.
+        Assert.Empty(_store.Paths);
+        Assert.Empty(_store.Entries);
+        Assert.Empty(_settings.Values);
+    }
+
     private GSettingsConfig Config() => new(_settings, TextWriter.Null);
 
     private KeybindingManager Manager() => new(_store);

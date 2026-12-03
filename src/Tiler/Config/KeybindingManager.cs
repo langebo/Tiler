@@ -101,6 +101,11 @@ internal sealed class KeybindingManager : IKeybindingManager
 
     public void SetBinding(Position position, string accelerator)
     {
+        if (!_store.SchemaInstalled)
+        {
+            return;
+        }
+
         var path = PathFor(position);
         var paths = _store.GetCustomPaths();
         if (!paths.Contains(path))

@@ -11,7 +11,8 @@ internal sealed record ShortcutsRowState(Position Position, bool SwitchOn, strin
 /// Every edit writes through immediately to both stores — the app schema, where `keybinding-&lt;position&gt;`
 /// keeps the user's last binding and `enabled-positions` the switch, and the GNOME custom-keybinding
 /// entry, where an empty `binding` is how a disabled shortcut stays listed while staying inert
-/// (docs/features/keybindings.md § Lifecycle).
+/// (docs/features/keybindings.md § Lifecycle). Without GNOME's media-keys schemas there is no entry to
+/// edit, so every row reads Disabled and every action is a no-op.
 /// </summary>
 internal sealed class ShortcutsController
 {
@@ -34,6 +35,11 @@ internal sealed class ShortcutsController
     /// <summary>Switch flipped: the record survives either way, so re-enabling restores the user's own binding.</summary>
     public ShortcutsRowState Toggle(Position position, bool enabled)
     {
+        if (!_store.SchemaInstalled)
+        {
+            return State(position);
+        }
+
         _manager.SetBinding(position, enabled ? _config.KeybindingFor(position) : EMPTY_BINDING);
         _config.SetEnabled(position, enabled);
         return State(position);
@@ -46,6 +52,11 @@ internal sealed class ShortcutsController
     /// </summary>
     public ShortcutsRowState Capture(Position position, string accelerator)
     {
+        if (!_store.SchemaInstalled)
+        {
+            return State(position);
+        }
+
         _config.SetKeybinding(position, accelerator);
         _manager.SetBinding(position, accelerator);
         _config.SetEnabled(position, true);
@@ -55,6 +66,11 @@ internal sealed class ShortcutsController
     /// <summary>Escape in the capture box; the same inactive-but-recorded state as toggling off.</summary>
     public ShortcutsRowState Clear(Position position)
     {
+        if (!_store.SchemaInstalled)
+        {
+            return State(position);
+        }
+
         _manager.SetBinding(position, EMPTY_BINDING);
         _config.SetEnabled(position, false);
         return State(position);
@@ -66,6 +82,11 @@ internal sealed class ShortcutsController
     /// </summary>
     public IReadOnlyList<KeybindingConflict> ResetToDefaults()
     {
+        if (!_store.SchemaInstalled)
+        {
+            return [];
+        }
+
         var skipped = new List<KeybindingConflict>();
         foreach (var position in ConfigDefaults.Positions)
         {
@@ -90,6 +111,11 @@ internal sealed class ShortcutsController
     /// </summary>
     public KeybindingRemovalReport RemoveAll()
     {
+        if (!_store.SchemaInstalled)
+        {
+            return new KeybindingRemovalReport([]);
+        }
+
         var report = _manager.RemoveAll();
         foreach (var position in ConfigDefaults.Positions)
         {
@@ -101,6 +127,14 @@ internal sealed class ShortcutsController
 
     private ShortcutsRowState State(Position position)
     {
+        // Without GNOME's media-keys schemas there is no entry to read, and looking one up is a fatal
+        // GLib error (GirCoreKeybindingStore). Every row reads Disabled instead of aborting the dialog,
+        // the same degradation `doctor`, `--install-keybindings` and `FirstRun` guard for.
+        if (!_store.SchemaInstalled)
+        {
+            return new ShortcutsRowState(position, false, EMPTY_BINDING, null);
+        }
+
         var binding = _store.GetEntryString(KeybindingManager.PathFor(position), KeybindingManager.BINDING_KEY);
         return new ShortcutsRowState(position, _config.EnabledPositions.Contains(position), binding,
             Owner(position, binding));
