@@ -41,6 +41,7 @@ Post-v1: `--monitor <n|name>` (cross-monitor targeting), `--window <title-regex>
 | 5 | stale/inconsistent monitor state |
 | 6 | session type not Wayland (`XDG_SESSION_TYPE` is unset, unknown or `x11` — X11 sessions are not supported) — the message names the value and the remediation; never a cross-protocol fallback |
 | 7 | `tiler doctor` found a broken subsystem (the red lines on the report name the remediation) |
+| 8 | `tiler gui` cannot open: `libgtk-4.so.1` not found (GTK4 is not installed) — the CLI is unaffected |
 
 ## Behavior contract
 

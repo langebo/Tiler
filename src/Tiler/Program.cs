@@ -5,6 +5,7 @@ using Tiler;
 using Tiler.Backends;
 using Tiler.Backends.Wayland;
 using Tiler.Engine;
+using Tiler.Gui;
 
 internal class Program
 {
@@ -30,6 +31,22 @@ internal class Program
         if (args is ["install-helper", ..])
         {
             Environment.ExitCode = await HelperInstall.RunAsync(args[1..]).ConfigureAwait(false);
+            return;
+        }
+
+        // The probe runs before any GTK type is reached: without libgtk-4.so.1 that first touch
+        // aborts the process (exit 134), so this notice is the only path left. Exit 8 is cli.md's
+        // GUI-unavailable code.
+        if (args is ["gui", ..])
+        {
+            if (!GtkProbe.IsAvailable(GtkProbe.GTK_LIBRARY))
+            {
+                Console.Error.WriteLine($"tiler: GUI not available: {GtkProbe.GTK_LIBRARY} not found");
+                Environment.ExitCode = 8;
+                return;
+            }
+
+            Environment.ExitCode = DialogShell.Run(args[1..]);
             return;
         }
 

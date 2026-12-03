@@ -13,6 +13,8 @@
     <!-- GSettings lives in Gio (`Gio.Settings`); same GirCore family and version as the TL-104
          GTK spike (docs/README.md decision table). -->
     <PackageReference Include="GirCore.Gio-2.0" Version="0.8.1" />
+    <!-- `tiler gui` only (src/Tiler/Gui/); 0.8.1 is the pin the TL-104 spike decision recorded. -->
+    <PackageReference Include="GirCore.Gtk-4.0" Version="0.8.1" />
   </ItemGroup>
 
   <ItemGroup>
