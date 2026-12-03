@@ -22,6 +22,10 @@ internal sealed class WaylandBackend : IWindowBackend
     internal const string BUS_NAME = "dev.blange.Tiler";
     internal const string OBJECT_PATH = "/dev/blange/Tiler";
 
+    // Doctor's no-arg gather builds a backend per refresh, so sharing has to outlive the instance.
+    private static readonly Dictionary<string, Connection> Connections = new(StringComparer.Ordinal);
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
     private readonly string? _address;
     private Connection? _connection;
 
@@ -32,6 +36,9 @@ internal sealed class WaylandBackend : IWindowBackend
     }
 
     public string Name => "wayland";
+
+    /// <summary>Exposed so a test can pin that two instances share one connection.</summary>
+    internal Connection? Connection => _connection;
 
     public async Task<IReadOnlyList<Monitor>> GetMonitorsAsync()
     {
@@ -101,7 +108,7 @@ internal sealed class WaylandBackend : IWindowBackend
 
     private string? BusAddress => _address ?? Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
 
-    // The connection lives as long as the process.
+    // Cached connections are never disposed: they live as long as the process (they always did).
     private async Task<Connection> ConnectionAsync()
     {
         if (_connection is not null)
@@ -114,18 +121,33 @@ internal sealed class WaylandBackend : IWindowBackend
             throw new HelperUnavailable(BUS_NAME, REMEDIATION);
         }
 
-        var connection = new Connection(address);
+        await Gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await connection.ConnectAsync().ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is ConnectException or DisconnectedException)
-        {
-            connection.Dispose();
-            throw new HelperUnavailable(BUS_NAME, REMEDIATION);
-        }
+            if (Connections.TryGetValue(address, out var shared))
+            {
+                return _connection = shared;
+            }
 
-        return _connection = connection;
+            var connection = new Connection(address);
+            try
+            {
+                await connection.ConnectAsync().ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is ConnectException or DisconnectedException)
+            {
+                // Never cached: the next call is free to reconnect once the bus is back.
+                connection.Dispose();
+                throw new HelperUnavailable(BUS_NAME, REMEDIATION);
+            }
+
+            Connections[address] = connection;
+            return _connection = connection;
+        }
+        finally
+        {
+            Gate.Release();
+        }
     }
 
     private async Task<DevBlangeTiler> HelperAsync()

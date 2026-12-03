@@ -67,8 +67,25 @@ public sealed class WaylandBackendTests(HelperBusFixture bus)
     }
 
     /// <summary>
-    /// In-process only: AC2's 150 ms budget for the helper-absent path, measured over a fresh
-    /// connection each round. Whole-process spawn time is not claimed here.
+    /// Doctor's no-arg gather builds a fresh backend every 5 s refresh; sharing the connection
+    /// process-wide is what keeps that refresh from leaking a socket and a broker peer per tick.
+    /// </summary>
+    [DbusFact]
+    public async Task SecondBackendOnTheSameAddress_ReusesTheProcessConnection()
+    {
+        var first = new WaylandBackend(bus.Address);
+        var second = new WaylandBackend(bus.Address);
+
+        await first.CheckAsync();
+        await second.CheckAsync();
+
+        Assert.NotNull(first.Connection);
+        Assert.Same(first.Connection, second.Connection);
+    }
+
+    /// <summary>
+    /// In-process only: AC2's 150 ms budget for the helper-absent path, measured against the
+    /// shared process connection. Whole-process spawn time is not claimed here.
     /// </summary>
     [DbusFact]
     public async Task HelperAbsent_FailurePathP95Under150ms()
