@@ -8,9 +8,10 @@ the "real RPM/deb" install path for Fedora/openSUSE/Debian users.
 - Project: `home:blange:tiler` (start in a home project; moving to `devel:apps` or a
   domain-named project is a later governance decision, not a build change).
 - Packages:
-  - `tiler` — the AOT binary, GSettings schema, `.desktop` files
-    (`Tiler.desktop` launcher with "Settings" action, `Tiler-keybindings` not a package
-    concept), man page. `Provides: tiler-cli`.
+  - `tiler` — the AOT binary, GSettings schema, `.desktop` file
+    (`dev.blange.tiler.desktop` launcher with "Settings" action — the file name must equal
+    the application id or GNOME shows a generic icon in the dock; `Tiler-keybindings` is not
+    a package concept), man page. `Provides: tiler-cli`.
   - `tiler-helper` — the GNOME extension (files only; **not** auto-enabled by the
     package — enablement stays a user-consented action via `tiler install-helper`;
     packages that auto-load shell extensions are a hard no for distro policy).

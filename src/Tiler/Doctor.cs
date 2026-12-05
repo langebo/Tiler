@@ -150,6 +150,17 @@ internal static class Doctor
         return rows;
     }
 
+    /// <summary>
+    /// The same bytes <see cref="Print"/> writes, for the About frame's clipboard copy: one renderer
+    /// means the pasted report and the terminal report cannot drift.
+    /// </summary>
+    internal static string RenderReport(IReadOnlyList<DoctorRow> rows)
+    {
+        var output = new StringWriter();
+        Print(rows, output);
+        return output.ToString();
+    }
+
     private static int Print(IReadOnlyList<DoctorRow> rows, TextWriter output)
     {
         foreach (var row in rows)

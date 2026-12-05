@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Tiler
+Comment=Tile the focused window on GNOME
+Exec=tiler gui
+Icon=dev.blange.tiler
+Terminal=false
+Categories=Utility;
+Keywords=tiling;window;tile;gnome;
+Actions=Settings;
+
+[Desktop Action Settings]
+Name=Settings
+Exec=tiler gui
