@@ -200,7 +200,14 @@ jobs:
       - name: publish (${{ matrix.rid }})
         run: dotnet publish src/Tiler/Tiler.csproj -c Release -r ${{ matrix.rid }} -o out
       # The scaffold stability run from the spike, now against the shipped subcommand.
+      # The first-frame metric runs on cairo: GTK's default order probes GL and then Vulkan, and on a
+      # GPU-less runner that probe plus llvmpipe init is the entire number (fresh ubuntu-24.04
+      # container, first run: 1518 ms default vs 275 ms cairo, of which the dialog's four frames and
+      # eleven rows are 23 ms). The software renderer is also where a machine without GPU
+      # acceleration lands, so this measures the dialog, not Mesa.
       - name: stability (50 open/close cycles)
+        env:
+          GSK_RENDERER: cairo
         run: |
           set -euo pipefail
           xvfb-run -a ./out/tiler gui --cycles 50 | tee gui-cycles.txt
