@@ -242,7 +242,8 @@ jobs:
         run: |
           set -euo pipefail
           first=$(awk '/first-frame-ms/ { print $2 }' gui-cycles.txt)
-          if ! awk -v f="$first" -v b="$FIRST_FRAME_BUDGET_MS" 'BEGIN { exit f < b }'; then
+          over=$(awk -v f="$first" -v b="$FIRST_FRAME_BUDGET_MS" 'BEGIN { print (f >= b) ? "yes" : "no" }')
+          if [ "$over" = yes ]; then
             echo "::warning title=first frame::${{ matrix.rid }} first frame $first ms is over the $FIRST_FRAME_BUDGET_MS ms target (warn-only)."
           fi
           bytes=$(stat -c%s out/tiler)
