@@ -67,7 +67,7 @@ internal static class DialogShell
                     "Shortcuts" => new ShortcutsSection(shortcuts, config).Root,
                     // No frame at all off Wayland: the helper is not a problem there.
                     "Helper" => helper?.Root,
-                    _ => Label.New("no content yet"),
+                    _ => new AboutSection().Root,
                 };
                 if (content is null)
                 {
@@ -81,6 +81,8 @@ internal static class DialogShell
 
             var window = ApplicationWindow.New(app);
             window.SetTitle(WINDOW_TITLE);
+            // Same name the desktop entry and the hicolor icon use, so the shell matches them.
+            window.SetIconName(APPLICATION_ID);
             window.SetDefaultSize(400, 520);
             window.SetChild(sections);
 
