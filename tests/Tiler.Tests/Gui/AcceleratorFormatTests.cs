@@ -13,7 +13,11 @@ public sealed class AcceleratorFormatTests
     private const uint SHIFT = 0x1;
     private const uint CTRL = 0x4;
     private const uint ALT = 0x8;
-    private const uint SUPER = 0x40;
+
+    // GDK_SUPER_MASK: what a Super press carries on a Wayland session. GDK_MOD4_MASK is the older
+    // spelling the same modifier can arrive under; both must format as one <Super>.
+    private const uint SUPER = 1u << 26;
+    private const uint MOD4 = 0x40;
 
     [Theory]
     [InlineData(0xff0d, "Return")]
@@ -44,6 +48,17 @@ public sealed class AcceleratorFormatTests
     }
 
     [Theory]
+    [InlineData(0x62, SUPER | CTRL, "<Super><Ctrl>B")]
+    [InlineData(0x68, SUPER, "<Super>H")]
+    [InlineData(0x68, SUPER | ALT, "<Super><Alt>H")]
+    [InlineData(0x62, MOD4, "<Super>B")]
+    [InlineData(0x62, MOD4 | CTRL, "<Super><Ctrl>B")]
+    public void SuperInEitherGdkSpelling_CountsAsAModifierAndPrintsOnce(uint keyval, uint state, string expected)
+    {
+        Assert.Equal(expected, AcceleratorFormat.Format(keyval, state));
+    }
+
+    [Theory]
     [InlineData(0x6c, 0x0)]
     [InlineData(0x6c, SHIFT)]
     [InlineData(0x5d, SHIFT)]
@@ -58,6 +73,16 @@ public sealed class AcceleratorFormatTests
     public void UnknownKeys_AreRejected(uint keyval)
     {
         Assert.Null(AcceleratorFormat.Format(keyval, CTRL));
+    }
+
+    [Theory]
+    [InlineData(0x1234, SUPER)] // the hint path: a Super press with no nameable key
+    [InlineData(0xffbe, SUPER)]
+    [InlineData(0x3c, SUPER | CTRL)] // '<' would corrupt the accelerator string
+    [InlineData(0x3e, MOD4)]
+    public void SuperWithAKeyThatCannotBeNamed_IsRejected(uint keyval, uint state)
+    {
+        Assert.Null(AcceleratorFormat.Format(keyval, state));
     }
 
     [Theory]

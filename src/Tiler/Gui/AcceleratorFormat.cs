@@ -11,11 +11,15 @@ namespace Tiler.Gui;
 /// </summary>
 internal static class AcceleratorFormat
 {
-    // GDK modifier masks; Shift is the only one that cannot stand on its own.
+    // GDK modifier masks; Shift is the only one that cannot stand on its own. GDK4 gives Super its
+    // own mask, and that is the bit a Wayland session sets; MOD4 is the X11-modifier-name spelling the
+    // same modifier can still arrive under, so both are accepted and <Super> is printed once.
     private const uint SHIFT = 0x1;
     private const uint CONTROL = 0x4;
     private const uint MOD1 = 0x8;
+    private const uint SUPER = 1u << 26;
     private const uint MOD4 = 0x40;
+    private const uint SUPER_MASK = SUPER | MOD4;
 
     // shortcut: keys outside this table (non-Latin layouts, media keys) are rejected with the inline
     // hint; upgrade to a keymap-aware name lookup when a layout other than Latin-1 must be bindable.
@@ -39,13 +43,13 @@ internal static class AcceleratorFormat
     /// </summary>
     internal static string? Format(uint keyval, uint state)
     {
-        if ((state & (CONTROL | MOD1 | MOD4)) == 0 || NameForKey(keyval) is not { } key)
+        if ((state & (CONTROL | MOD1 | SUPER_MASK)) == 0 || NameForKey(keyval) is not { } key)
         {
             return null;
         }
 
         var accelerator = new StringBuilder();
-        if ((state & MOD4) != 0)
+        if ((state & SUPER_MASK) != 0)
         {
             accelerator.Append("<Super>");
         }
