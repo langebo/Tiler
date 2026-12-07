@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Stand-in for the `dconf` CLI in GuiMatrixScriptTests: one key=value line per write, in a file
+# per profile name. STUB_DCONF_LEAK makes every profile answer from the caller's db, i.e. exactly
+# the isolation failure the harness must catch before it runs the product.
+set -uo pipefail
+
+mkdir -p "$STUB_DCONF_ROOT"
+if [ -n "${DCONF_PROFILE:-}" ]; then
+	db=$(sed -n 's/^user-db://p' "$DCONF_PROFILE")
+else
+	db=user
+fi
+[ -n "${STUB_DCONF_LEAK:-}" ] && db=user
+file=$STUB_DCONF_ROOT/$db
+
+case "${1:-}" in
+write)
+	# dconf write /tl506/canary true -> canary=true
+	printf '%s=%s\n' "${2##*/}" "${3:-}" >> "$file"
+	;;
+dump)
+	cat "$file" 2>/dev/null || true
+	;;
+*)
+	printf 'stub dconf: unsupported argument "%s"\n' "${1:-}" >&2
+	exit 1
+	;;
+esac
