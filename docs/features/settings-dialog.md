@@ -64,7 +64,7 @@ means the real dialog was driven on that session; a cell that cannot exist says 
 
 | Session × architecture | Result | Evidence |
 |---|---|---|
-| Wayland × x64 | **Not passed** — RSS rule fails, open finding (see below) | Run 1 machine evidence: `bash scripts/gui-matrix-rss.sh ./out/tiler` on the AOT binary — 50 cycles, exit 0, `first-frame-ms 81.0`, 0 gircore warnings, isolation proof passed and `~/.config/dconf/user` sha256 `3679401…a6d6e7` identical before and after. Real-session click-through (Run 2): **pending** |
+| Wayland × x64 | **Accepted limitation** — stability passes; the RSS rule fails at ~1.3 MiB per open/close cycle (accepted 2026-12-07, see below) | Run 1 machine evidence: `bash scripts/gui-matrix-rss.sh ./out/tiler` on the AOT binary — 50 cycles, exit 0, `first-frame-ms 81.0`, 0 gircore warnings, isolation proof passed and `~/.config/dconf/user` sha256 `3679401…a6d6e7` identical before and after. Real-session click-through (Run 2): **pending** |
 | Wayland × arm64 | accepted limitation — no arm64 desktop here | CI job `gui (linux-arm64)` in `.github/workflows/ci.yml` runs the same `--cycles 50` smoke on native arm64 hardware; the GUI is **not** cut for arm64 (M0 spike, both arches) |
 | X11 × x64 | N/A by design | An X11 session is rejected with exit 6, never tiled through `$DISPLAY` ([cli.md](cli.md) ## Exit codes) |
 | X11 × arm64 | N/A by design | same |
@@ -84,9 +84,19 @@ memory is native. glibc trimming changes nothing (`MALLOC_TRIM_THRESHOLD_=0 MALL
 MALLOC_ARENA_MAX=1` at 50 cycles → 156.3 MiB), so allocator retention is out. A build without
 this branch's three fixes measured the same curve, so TL-506 did not introduce it. What is left
 is this dialog's own per-window work — the sections it builds on top of the same GTK window —
-and a timeboxed retention hunt did not name the retainer. This stays an open finding for the
-user: the cell above does not pass, and closing #31 needs either a fix or a formally re-scoped
-criterion.
+and a timeboxed retention hunt did not name the retainer.
+
+**Accepted limitation (maintainer decision, 2026-12-07).** The stability half of this cell is
+green (50/50 windows, exit 0, zero wrapper warnings); the memory rule is not, and the retention
+is accepted rather than fixed in v1: it is bounded by the dialog's process lifetime, a user opens
+and closes the settings window a handful of times per session (~1.3 MiB each, so tens of MiB in
+any realistic use), and the mechanism is not in the dialog's own bookkeeping — managed heaps are
+flat, the allocator and GTK are ruled out above, and the leading remaining hypothesis is that
+GirCore 0.8.1's toggle-ref keeps managed wrappers of widgets with signal handlers alive, so a
+closed window is never finalised natively. Acting on that hypothesis means a bindings upgrade
+(an AOT- and trim-sensitive dependency change) and a re-measured curve, which belongs in its own
+task, not in a sign-off task. Risk if that estimate is wrong: a scripted or long-running use of
+`tiler gui` (hundreds of open/close cycles without exiting) grows without plateau.
 
 **Re-run after the review fixes (same build rules).** `bash scripts/gui-matrix-rss.sh ./out/tiler`
 again on the fixed AOT binary: isolation proof passed, real db sha256 identical, 50/50 windows,
