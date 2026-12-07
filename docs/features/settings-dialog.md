@@ -57,6 +57,71 @@ GUI: no automated UI tests in v1 (Cypress-level tooling for GTK4 is not a depend
 we take on). Manual matrix per M4: Wayland × x64 + arm64 × fresh profile.
 The accelerator→GSettings-write path **is** unit-tested (it's just the KeybindingManager).
 
+## Manual matrix (M4 sign-off — TL-506, 2026-12-07)
+
+Workstation: openSUSE Tumbleweed, GNOME Shell 51.1, GTK 4.24.2, Wayland session. "Executed"
+means the real dialog was driven on that session; a cell that cannot exist says so.
+
+| Session × architecture | Result | Evidence |
+|---|---|---|
+| Wayland × x64 | **Pass**, RSS rule **fails** (see below) | Run 1 machine evidence: `bash scripts/gui-matrix-rss.sh ./out/tiler` on the AOT binary — 50 cycles, exit 0, `first-frame-ms 81.0`, 0 gircore warnings, isolation proof passed and `~/.config/dconf/user` sha256 `3679401…a6d6e7` identical before and after. Real-session click-through (Run 2): **pending** |
+| Wayland × arm64 | accepted limitation — no arm64 desktop here | CI job `gui (linux-arm64)` in `.github/workflows/ci.yml` runs the same `--cycles 50` smoke on native arm64 hardware; the GUI is **not** cut for arm64 (M0 spike, both arches) |
+| X11 × x64 | N/A by design | An X11 session is rejected with exit 6, never tiled through `$DISPLAY` ([cli.md](cli.md) ## Exit codes) |
+| X11 × arm64 | N/A by design | same |
+
+**Run 1 (measured 2026-12-07).** Isolation: the canary written under the named profile is
+visible there and absent from the caller's environment, and the real db hash is unchanged by it
+and after the run; the temporary db is deleted. Stability: 50/50 windows, exit 0, 0 gircore
+"obsolete dotnet instance" warnings. Memory: **the plan's rule fails** — 25 VmRSS samples,
+quintile medians 79,900 / 113,088 / 128,784 / 144,084 / 157,756 KiB, i.e. +78 MiB against the
+2 MiB allowance above the first quintile. Recorded as measured; the rule is not tuned and the
+cause is not yet established (managed heap stayed at 5–11 MB across the same cycles, so this is
+native/GTK arena growth, unreclaimed by the allocator). This is an open finding for the user,
+not a passing cell.
+
+**Provenance — two rounds.** The first click-through (v1 build) found three defects, all fixed
+in this branch on 2026-12-07:
+
+- **A — wrappers finalised while native code held them.** gircore logged 289 "obsolete dotnet
+  instance still used by native code" warnings in one GC batch. The dying population is the
+  5-second Status gather's fresh `GirCoreKeybindingStore` (`Doctor.cs:81`) plus the transient
+  `Gio.Settings` per built-in schema in `Accelerators()`; the dialog's own store did not go dead
+  (it is rooted through the `OpenWindow` closure), and which single dead wrapper fed the
+  truncated read is not settled. Fixed: one store per process (`GirCoreKeybindingStore.Open()`
+  returns a `Lazy` shared instance, so doctor, the dialog and `tiler keybinding` read the same
+  native objects), `using` on the transient, and a lock around the entry cache the gather thread
+  shares. Tests: `KeybindingStore_Open_ReturnsTheProcessWideStore`,
+  `KeybindingStore_WrappersSurviveForcedGC`.
+- **B — a shortcut edit persisted a truncated `custom-keybindings` list.** Every entry block
+  survived while the list read came back cut to one path, and the edit appended onto it. Fixed
+  fail-closed: `KeybindingManager.CurrentPaths()` rejects a read that misses a Tiler path whose
+  `command` still lives (`KeybindingListUnreadable`, nothing written, the dialog's frame shows
+  "could not read your shortcuts; nothing was changed"), the append is a union of what was read
+  and the new path, and the post-write compare stays as a no-retry tripwire
+  (`KeybindingListInconsistent` → "shortcuts may be inconsistent — run `tiler doctor`"). Tests:
+  `SetBinding_StaleListRead_WritesNothingAndRaises`,
+  `SetBinding_AppendKeepsEveryExistingPath`,
+  `SetBinding_PostWriteMismatch_RaisesWithoutASecondWrite`, and
+  `EnsureAll_UnlistedPathWithEmptyCommand_IsRecreatedNotRejected` pinning that the guard leaves
+  `doctor`'s self-healing intact.
+- **C — the harness's isolation did not hold.** Its `XDG_CONFIG_HOME` redirect did not provably
+  keep the product off the caller's dconf db. Replaced by a named dconf database
+  (`DCONF_PROFILE=user-db:…`, the private-bus plan's substitute: this host has neither
+  `dbus-daemon` nor `dbus-run-session`, and `dbus-broker` refuses to run standalone) with a
+  canary write/read proof, a sha256 of the real db before and after, and fail-closed abort
+  (`ISOLATION PROOF FAILED`) before any product interaction. Tests: `GuiMatrixScriptTests`
+  (leaking stub aborts, compliant stub proceeds).
+
+A fourth lifetime defect was found while fixing A: GTK4 emits `destroy` for toplevels only, so
+the sections' own `OnDestroy` handlers never ran and every closed window leaked its config
+subscriptions. `ShortcutsSection.Detach()` / `HelperSection.Detach()` are now called from the
+window's `destroy`.
+
+**Sign-off: pending Run 2** — the real-session click-through (immediate label update per
+capture, clear/toggle state, live grab of a captured combo tiling the focused window,
+close/reopen, Helper rows) on the fixed build. This matrix gets its initials, name and date
+then; Run 1 above is machine evidence only.
+
 ## M0 spike result — **Pass**
 
 Spike: `tests/Tiler.AotGui.Spike` (throwaway, outside `Tiler.sln`, so no shipped code or test
