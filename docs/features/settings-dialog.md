@@ -82,10 +82,16 @@ same probe grows ~0.11 MiB/cycle (M0 spike, 1 / 50 / 150 → 118.1 / 126.0 / 135
 itself is not it. The managed heap stays at 5–11 MB across the same cycles, so the retained
 memory is native. glibc trimming changes nothing (`MALLOC_TRIM_THRESHOLD_=0 MALLOC_TOP_PAD_=0
 MALLOC_ARENA_MAX=1` at 50 cycles → 156.3 MiB), so allocator retention is out. A build without
-this branch's three fixes measured the same curve, so TL-506 did not introduce it. The excess
-therefore sits in this dialog's per-window construction (≈50 widgets plus section state against
-the spike's two), and a timeboxed hunt did not name the retainer: an open finding for the user,
-whose ring is this criterion.
+this branch's three fixes measured the same curve, so TL-506 did not introduce it. What is left
+is this dialog's own per-window work — the sections it builds on top of the same GTK window —
+and a timeboxed retention hunt did not name the retainer. This stays an open finding for the
+user: the cell above does not pass, and closing #31 needs either a fix or a formally re-scoped
+criterion.
+
+**Re-run after the review fixes (same build rules).** `bash scripts/gui-matrix-rss.sh ./out/tiler`
+again on the fixed AOT binary: isolation proof passed, real db sha256 identical, 50/50 windows,
+exit 0, `first-frame-ms 76.6`, verdict **fail** — quintile medians 63,904 / 114,168 / 130,372 /
+144,296 / 157,356 KiB. The rule is not tuned and the finding is unchanged by the fixes.
 
 **Provenance — two rounds.** The first click-through (v1 build) found three defects, all fixed
 in this branch on 2026-12-07:
