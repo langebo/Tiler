@@ -36,7 +36,7 @@ internal sealed class AboutSection
         Root.Append(_copy);
     }
 
-    public Box Root { get; } = Box.New(Orientation.Vertical, 6);
+    public Box Root { get; } = Box.New(Orientation.Vertical, Layout.ROW_SPACING);
 
     private void CopyDoctorOutput()
     {

@@ -13,13 +13,14 @@ namespace Tiler.Gui;
 internal sealed class ShortcutsSection
 {
     private const uint ESCAPE_KEYVAL = 0xff1b;
-    private const string HINT = "use Ctrl, Alt or Super with a supported key, such as a letter, digit or arrow";
+    private const string HINT = "Use Ctrl, Alt or Super with a supported key, such as a letter, digit or arrow.";
     private const string DISABLED = "Disabled";
     private const string AMBER_DOT = "<span foreground=\"#e5a50a\">●</span>";
 
     private readonly ShortcutsController _controller;
     private readonly GSettingsConfig _config;
     private readonly Box _root;
+    private readonly Grid _grid;
     private readonly Label _footerStatus;
     private readonly Dictionary<Position, Row> _rows = [];
 
@@ -31,13 +32,19 @@ internal sealed class ShortcutsSection
     {
         _controller = controller;
         _config = config;
-        _root = Box.New(Orientation.Vertical, 6);
+        _root = Box.New(Orientation.Vertical, Layout.ROW_SPACING);
+        _grid = Grid.New();
+        _grid.SetColumnSpacing(Layout.COLUMN_SPACING);
+        _grid.SetRowSpacing(Layout.ROW_SPACING);
         _footerStatus = Label.New("");
         _footerStatus.SetWrap(true);
+        _footerStatus.SetXalign(0f);
 
+        _root.Append(_grid);
+        var index = 0;
         foreach (var position in ConfigDefaults.Positions)
         {
-            _rows[position] = AppendRow(position);
+            _rows[position] = AppendRow(position, index++);
         }
 
         _root.Append(Footer());
@@ -61,10 +68,11 @@ internal sealed class ShortcutsSection
 
     private void OnKeyChanged(string key) => Refresh();
 
-    private Row AppendRow(Position position)
+    private Row AppendRow(Position position, int index)
     {
         var toggle = Switch.New();
         toggle.SetValign(Align.Center);
+        toggle.SetHalign(Align.End);
         // state-set, not activate: GTK emits it before applying the new state (with `active` already
         // updated) and ::activate does not fire for a real click at all.
         toggle.OnStateSet += (_, args) => OnToggle(position, args.State);
@@ -79,21 +87,21 @@ internal sealed class ShortcutsSection
         keys.OnKeyPressed += (_, args) => OnKeyPressed(position, args.Keyval, (uint)args.State);
         capture.AddController(keys);
 
+        var name = Label.New(PositionNames.Display(position));
+        name.SetHalign(Align.Start);
+
         var conflict = Label.New("");
         var hint = Label.New("");
         hint.SetHalign(Align.Start);
         hint.SetWrap(true);
 
-        var line = Box.New(Orientation.Horizontal, 6);
-        line.Append(Label.New(ConfigDefaults.Token(position)));
-        line.Append(toggle);
-        line.Append(capture);
-        line.Append(conflict);
-
-        var row = Box.New(Orientation.Vertical, 2);
-        row.Append(line);
-        row.Append(hint);
-        _root.Append(row);
+        // One grid for all eleven rows: name, capture and switch share their column geometry, so the
+        // cells line up. The hint sits on the row below, under the capture cell it explains.
+        _grid.Attach(name, 0, index * 2, 1, 1);
+        _grid.Attach(capture, 1, index * 2, 1, 1);
+        _grid.Attach(toggle, 2, index * 2, 1, 1);
+        _grid.Attach(conflict, 3, index * 2, 1, 1);
+        _grid.Attach(hint, 1, index * 2 + 1, 3, 1);
 
         return new Row(toggle, capture, hint, conflict);
     }
@@ -146,26 +154,26 @@ internal sealed class ShortcutsSection
         row.Hint.SetLabel("");
         row.Conflict.SetMarkup(state.ConflictOwner is null ? "" : AMBER_DOT);
         row.Conflict.SetHasTooltip(state.ConflictOwner is not null);
-        row.Conflict.SetTooltipText(state.ConflictOwner is { } owner ? $"in use by {owner}" : "");
+        row.Conflict.SetTooltipText(state.ConflictOwner is { } owner ? $"In use by {owner}" : "");
     }
 
     private Widget Footer()
     {
-        var box = Box.New(Orientation.Horizontal, 6);
+        var box = Box.New(Orientation.Horizontal, Layout.ROW_SPACING);
         box.Append(Confirmed("Reset to defaults", "Reset all 11 shortcuts to their defaults?",
             "Reset", () =>
             {
                 var skipped = _controller.ResetToDefaults();
                 _footerStatus.SetLabel(skipped.Count == 0
                     ? ""
-                    : $"skipped {string.Join(", ", skipped.Select(c => $"{ConfigDefaults.Token(c.Position)} (in use by {c.Owner})"))}");
+                    : $"Skipped {string.Join(", ", skipped.Select(c => $"{PositionNames.Display(c.Position)} (in use by {c.Owner})"))}");
                 Refresh();
             }));
         box.Append(Confirmed("Remove all Tiler shortcuts", "Remove all 11 Tiler shortcuts? Your bindings are kept.",
             "Remove all", () =>
             {
                 var removed = _controller.RemoveAll().Removed.Count;
-                _footerStatus.SetLabel(removed == 0 ? "no Tiler shortcuts to remove" : $"removed {removed}");
+                _footerStatus.SetLabel(removed == 0 ? "No Tiler shortcuts to remove" : $"Removed {removed}");
                 Refresh();
             }));
         return box;
@@ -188,15 +196,15 @@ internal sealed class ShortcutsSection
         var cancel = Button.NewWithLabel("Cancel");
         cancel.OnClicked += (_, _) => popover.Popdown();
 
-        var answers = Box.New(Orientation.Horizontal, 6);
+        var answers = Box.New(Orientation.Horizontal, Layout.ROW_SPACING);
         answers.Append(confirm);
         answers.Append(cancel);
 
-        var body = Box.New(Orientation.Vertical, 6);
-        body.SetMarginTop(8);
-        body.SetMarginBottom(8);
-        body.SetMarginStart(8);
-        body.SetMarginEnd(8);
+        var body = Box.New(Orientation.Vertical, Layout.ROW_SPACING);
+        body.SetMarginTop(Layout.FRAME_PADDING);
+        body.SetMarginBottom(Layout.FRAME_PADDING);
+        body.SetMarginStart(Layout.FRAME_PADDING);
+        body.SetMarginEnd(Layout.FRAME_PADDING);
         body.Append(Label.New(question));
         body.Append(answers);
         popover.SetChild(body);
