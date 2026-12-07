@@ -49,8 +49,9 @@ internal static class KeybindingCommand
         }
         catch (TilerException failure)
         {
-            // TL-506's fail-closed read guard: the manager refuses to write over a stale list, and
-            // this command owes the reader tiler's one error line instead of a stack trace.
+            // Belt only, from before the guard was split by caller: `EnsureAll` now heals a stale
+            // list instead of refusing it, so an install that raises is not expected — but a typed
+            // failure still owes the reader tiler's one error line, never a stack trace.
             error.WriteLine($"tiler: {failure.Headline}: {failure.Detail}");
             return failure.ExitCode;
         }

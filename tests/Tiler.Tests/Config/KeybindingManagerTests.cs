@@ -68,6 +68,26 @@ public sealed class KeybindingManagerTests
     }
 
     [Fact]
+    public void EnsureAll_UnlistedPathWithLiveCommand_RelistsItInsteadOfRejecting()
+    {
+        // The state defect B left behind: the list lost a path, the entry block and its command
+        // survived. --install-keybindings exists to repair exactly that, so it must re-list; the
+        // dialog's edit is what refuses (SetBinding_StaleListRead_WritesNothingAndRaises).
+        var manager = Manager();
+        manager.EnsureAll();
+        var left = KeybindingManager.PathFor(Position.LeftHalf);
+        _store.Paths.Remove(left);
+        _store.SetEntryString(left, "binding", "<Super>h");
+
+        var report = manager.EnsureAll();
+
+        Assert.Contains(left, _store.Paths);
+        Assert.Contains("left-half", report.Repaired);
+        Assert.Empty(report.Created);
+        Assert.Equal("<Super>h", _store.GetEntryString(left, "binding"));
+    }
+
+    [Fact]
     public void EnsureAll_AfterChannelChange_RepairsEveryCommandAndKeepsBindings()
     {
         Manager().EnsureAll();
