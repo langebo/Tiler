@@ -152,6 +152,9 @@ internal sealed class ShortcutsSection
     /// </summary>
     private void Report(Action edit)
     {
+        // A refusal must not outlive the edit that refused: a later success clears it, and the two
+        // footer actions write their own line after this.
+        _footerStatus.SetLabel("");
         try
         {
             edit();
