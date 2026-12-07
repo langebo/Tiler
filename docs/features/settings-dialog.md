@@ -138,15 +138,39 @@ in this branch on 2026-12-07:
   (`ISOLATION PROOF FAILED`) before any product interaction. Tests: `GuiMatrixScriptTests`
   (leaking stub aborts, compliant stub proceeds).
 
+**D — the capture box dropped Super (found by Run 2, the real session; the machine run could not
+see it).** Run 2's human click-through reported the captured combo "registered without the super
+button", and for a Super-only attempt "label unchanged, no hint". Measured cause: GTK4 gives Super
+its own virtual mask, `GDK_SUPER_MASK = 1 << 26` — the bit a Wayland press actually carries —
+while `GDK_MOD4_MASK = 1 << 6` (`0x40`) is only the X11 modifier-name spelling.
+`src/Tiler/Gui/AcceleratorFormat.cs` had `private const uint MOD4 = 0x40;` as its sole Super bit,
+so `Super+Ctrl+B` formatted as `<Ctrl>B` and a Super-only press matched neither Ctrl nor Alt nor
+"Super" and returned null. That is also the mechanism behind the first run's `tiler-full`
+binding coming back as `'<Ctrl>B'`: the user held Super, the string never contained it. It does
+**not** explain defect B — the truncated list stays as recorded, unsettled as to which wrapper
+read stale; D explains only the missing `<Super>` part. Nothing was written in the failed attempt
+(the 11 Tiler entries and every binding in `~/.config/dconf/user` are byte-identical to the
+pre-run backup), so this was capture-side only. Fixed: both masks are declared and accepted as
+Super (`SUPER_MASK`, `<Super>` printed once, never twice), and the "needs Ctrl, Alt or Super" rule
+counts the Super bit on its own, so `Super+h` is now `<Super>H` while Shift alone is still
+rejected; the file stays GTK-free and unit-tested without a display. Tests:
+`SuperInEitherGdkSpelling_CountsAsAModifierAndPrintsOnce` (GDK4 bit, Super-only, Super+Alt, and
+the `0x40` compatibility alias) and `SuperWithAKeyThatCannotBeNamed_IsRejected` (the hint path),
+both red before the fix; the existing canonical-order and default-table theories now run on the
+GDK4 bit and pin `<Super><Ctrl>…` / `<Super><Alt>…` / then `<Shift>` ordering. The spelling in
+[keybindings.md](keybindings.md) ## Default bindings is unchanged — the fix makes the editor
+produce what the spec already listed.
+
 A fourth lifetime defect was found while fixing A: GTK4 emits `destroy` for toplevels only, so
 the sections' own `OnDestroy` handlers never ran and every closed window leaked its config
 subscriptions. `ShortcutsSection.Detach()` / `HelperSection.Detach()` are now called from the
 window's `destroy`.
 
-**Sign-off: pending Run 2** — the real-session click-through (immediate label update per
-capture, clear/toggle state, live grab of a captured combo tiling the focused window,
-close/reopen, Helper rows) on the fixed build. This matrix gets its initials, name and date
-then; Run 1 above is machine evidence only.
+**Sign-off: pending the Run 2 re-run** — the real-session click-through (immediate label update
+per capture, clear/toggle state, live grab of a captured combo tiling the focused window,
+close/reopen, Helper rows) on the build carrying D's fix. The first Run 2 found D as above;
+this matrix gets its initials, name and date after the re-run. Run 1 above is machine evidence
+only.
 
 ## M0 spike result — **Pass**
 
