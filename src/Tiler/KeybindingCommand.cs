@@ -1,4 +1,5 @@
 using Tiler.Config;
+using Tiler.Engine;
 
 namespace Tiler;
 
@@ -27,21 +28,31 @@ internal static class KeybindingCommand
         }
 
         IKeybindingManager manager = new KeybindingManager(store, channel);
-        if (remove)
+        try
         {
-            output.WriteLine($"removed {manager.RemoveAll().Removed.Count}");
+            if (remove)
+            {
+                output.WriteLine($"removed {manager.RemoveAll().Removed.Count}");
+                return 0;
+            }
+
+            var report = manager.EnsureAll();
+            output.WriteLine($"created {report.Created.Count}");
+            output.WriteLine($"repaired {report.Repaired.Count}");
+            foreach (var conflict in report.SkippedConflicts)
+            {
+                output.WriteLine(
+                    $"skipped {ConfigDefaults.Token(conflict.Position)} {conflict.Binding} — in use by {conflict.Owner}");
+            }
+
             return 0;
         }
-
-        var report = manager.EnsureAll();
-        output.WriteLine($"created {report.Created.Count}");
-        output.WriteLine($"repaired {report.Repaired.Count}");
-        foreach (var conflict in report.SkippedConflicts)
+        catch (TilerException failure)
         {
-            output.WriteLine(
-                $"skipped {ConfigDefaults.Token(conflict.Position)} {conflict.Binding} — in use by {conflict.Owner}");
+            // TL-506's fail-closed read guard: the manager refuses to write over a stale list, and
+            // this command owes the reader tiler's one error line instead of a stack trace.
+            error.WriteLine($"tiler: {failure.Headline}: {failure.Detail}");
+            return failure.ExitCode;
         }
-
-        return 0;
     }
 }

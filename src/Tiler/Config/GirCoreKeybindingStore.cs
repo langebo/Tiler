@@ -34,6 +34,14 @@ internal sealed class GirCoreKeybindingStore : IKeybindingStore
     /// <summary>The relocatable schema's keys; an entry is removed by resetting exactly its own keys.</summary>
     private static readonly string[] ENTRY_KEYS = ["name", "binding", "command"];
 
+    /// <summary>
+    /// One store per process: every caller — the dialog's 5 s Status gather included — reuses the
+    /// same native settings objects. A store built per gather was collected while its `GSettings`
+    /// still had signal connections, which gircore logged 289 times in one batch during the TL-506
+    /// first run ("obsolete dotnet instance still used by native code").
+    /// </summary>
+    private static readonly Lazy<GirCoreKeybindingStore> SHARED = new(Create);
+
     private readonly Gio.Settings? _root;
     private readonly Gio.SettingsSchemaSource? _source;
     private readonly Dictionary<string, Gio.Settings> _entries = [];
@@ -79,7 +87,9 @@ internal sealed class GirCoreKeybindingStore : IKeybindingStore
     public IReadOnlyList<KeyValuePair<string, string[]>> BuiltInBindings() =>
         [.. BUILT_IN_SCHEMA_IDS.SelectMany(Accelerators)];
 
-    public static GirCoreKeybindingStore Open()
+    public static GirCoreKeybindingStore Open() => SHARED.Value;
+
+    private static GirCoreKeybindingStore Create()
     {
         Gio.Module.Initialize();
         var source = Gio.SettingsSchemaSource.GetDefault();
@@ -99,7 +109,9 @@ internal sealed class GirCoreKeybindingStore : IKeybindingStore
             yield break;
         }
 
-        var settings = Gio.Settings.New(schemaId);
+        // Disposed with the iterator: a transient wrapper left to the finaliser is exactly the
+        // native-held-instance warning above.
+        using var settings = Gio.Settings.New(schemaId);
         foreach (var key in settings.ListKeys())
         {
             // The custom-keybindings array holds paths, not accelerators (it is our own store).
@@ -118,12 +130,16 @@ internal sealed class GirCoreKeybindingStore : IKeybindingStore
 
     private Gio.Settings Entry(string path)
     {
-        if (!_entries.TryGetValue(path, out var entry))
+        // The shared store outlives the gather thread that reads it, so the cache is guarded.
+        lock (_entries)
         {
-            entry = Gio.Settings.NewWithPath(CUSTOM_KEYBINDING_SCHEMA_ID, path);
-            _entries[path] = entry;
-        }
+            if (!_entries.TryGetValue(path, out var entry))
+            {
+                entry = Gio.Settings.NewWithPath(CUSTOM_KEYBINDING_SCHEMA_ID, path);
+                _entries[path] = entry;
+            }
 
-        return entry;
+            return entry;
+        }
     }
 }

@@ -51,6 +51,7 @@ internal static class DialogShell
         {
             var index = ++opened;
             var status = new StatusSection();
+            var shortcutsFrame = new ShortcutsSection(shortcuts, config);
             var helper = HelperController.Visible(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"))
                 ? new HelperSection(new HelperController(config, HelperSeams), config)
                 : null;
@@ -65,7 +66,7 @@ internal static class DialogShell
                 Widget? content = title switch
                 {
                     "Status" => status.Root,
-                    "Shortcuts" => new ShortcutsSection(shortcuts, config).Root,
+                    "Shortcuts" => shortcutsFrame.Root,
                     // No frame at all off Wayland: the helper is not a problem there.
                     "Helper" => helper?.Root,
                     _ => new AboutSection().Root,
@@ -142,7 +143,14 @@ internal static class DialogShell
                 RefreshStatus();
                 return true;
             });
-            window.OnDestroy += (_, _) => GLib.Functions.SourceRemove(timer);
+            window.OnDestroy += (_, _) =>
+            {
+                GLib.Functions.SourceRemove(timer);
+                // The config subscriptions are the window's only lifeline out of the process-wide
+                // settings store; without this every closed window and its widget tree outlive it.
+                shortcutsFrame.Detach();
+                helper?.Detach();
+            };
 
             window.AddTickCallback((_, _) =>
             {

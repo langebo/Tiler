@@ -21,6 +21,12 @@ internal sealed class FakeKeybindingStore : IKeybindingStore
     /// <summary>Thrown out of <see cref="GetCustomPaths"/>, i.e. a dconf this process cannot read.</summary>
     public Exception? Failure { get; set; }
 
+    /// <summary>How many list writes the manager attempted — the fail-closed guard must attempt none.</summary>
+    public int SetCustomPathsCalls { get; private set; }
+
+    /// <summary>A backend that drops what it was given, for the post-write tripwire.</summary>
+    public bool DropPathsOnWrite { get; set; }
+
     public string[] GetCustomPaths()
     {
         RequireSchema();
@@ -30,8 +36,12 @@ internal sealed class FakeKeybindingStore : IKeybindingStore
     public void SetCustomPaths(string[] paths)
     {
         RequireSchema();
+        SetCustomPathsCalls++;
         Paths.Clear();
-        Paths.AddRange(paths);
+        if (!DropPathsOnWrite)
+        {
+            Paths.AddRange(paths);
+        }
     }
 
     public IReadOnlyList<KeyValuePair<string, string[]>> BuiltInBindings() => [.. BuiltIns];

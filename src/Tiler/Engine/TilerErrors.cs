@@ -83,6 +83,23 @@ public sealed class ApplyFailed(ulong windowId, TileRect rect, string reason) : 
     public string Reason { get; } = reason;
 }
 
+// TL-506: a shortcut list that lost a path whose entry block still has our command is a stale
+// read, and writing the union of it would truncate the user's list. 7 is cli.md's "broken state",
+// the same verdict `doctor` gives the same facts.
+public sealed class KeybindingListUnreadable(IReadOnlyList<string> missingPaths) : TilerException(
+    7,
+    "shortcut list unreadable",
+    "could not read your shortcuts; nothing was changed")
+{
+    public IReadOnlyList<string> MissingPaths { get; } = missingPaths;
+}
+
+// The post-write tripwire: detection only, the caller must not retry the write.
+public sealed class KeybindingListInconsistent() : TilerException(
+    7,
+    "shortcut list inconsistent",
+    "shortcuts may be inconsistent — run `tiler doctor`");
+
 // unset, empty and set are three distinct environment states; collapsing two of them sends
 // whoever debugs the exit code looking at the wrong cause.
 file static class VariableState

@@ -71,10 +71,15 @@ internal sealed class HelperSection
         Root.Append(_restart);
 
         _config.KeyChanged += OnKeyChanged;
-        Root.OnDestroy += (_, _) => _config.KeyChanged -= OnKeyChanged;
     }
 
     public Box Root { get; } = Box.New(Orientation.Vertical, Layout.ROW_SPACING);
+
+    /// <summary>
+    /// Called when the window goes away: GTK4 emits `destroy` for toplevels only, so a nested
+    /// widget's own destroy never arrives and the subscription would outlive every window.
+    /// </summary>
+    public void Detach() => _config.KeyChanged -= OnKeyChanged;
 
     /// <summary>Repaint the status line from a doctor gather — at open and on every 5 s refresh.</summary>
     public void Render(IReadOnlyList<DoctorRow> rows) => Apply(HelperController.Compose(rows));

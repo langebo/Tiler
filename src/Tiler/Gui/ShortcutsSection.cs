@@ -52,10 +52,15 @@ internal sealed class ShortcutsSection
         Refresh();
 
         _config.KeyChanged += OnKeyChanged;
-        _root.OnDestroy += (_, _) => _config.KeyChanged -= OnKeyChanged;
     }
 
     public Widget Root => _root;
+
+    /// <summary>
+    /// Called when the window goes away: GTK4 emits `destroy` for toplevels only, so a nested
+    /// widget's own destroy never arrives and the subscription would outlive every window.
+    /// </summary>
+    public void Detach() => _config.KeyChanged -= OnKeyChanged;
 
     /// <summary>Repaint every row from the stores — after our own edit and after someone else's.</summary>
     public void Refresh()
@@ -110,7 +115,7 @@ internal sealed class ShortcutsSection
     {
         if (!_painting)
         {
-            Apply(_controller.Toggle(position, enabled));
+            Report(() => Apply(_controller.Toggle(position, enabled)));
         }
 
         return false; // let GTK apply the state; Apply already holds the controller's answer
@@ -121,7 +126,7 @@ internal sealed class ShortcutsSection
         if (keyval == ESCAPE_KEYVAL)
         {
             _rows[position].Hint.SetLabel("");
-            Apply(_controller.Clear(position));
+            Report(() => Apply(_controller.Clear(position)));
             return true;
         }
 
@@ -137,8 +142,24 @@ internal sealed class ShortcutsSection
             return true;
         }
 
-        Apply(_controller.Capture(position, accelerator));
+        Report(() => Apply(_controller.Capture(position, accelerator)));
         return true;
+    }
+
+    /// <summary>
+    /// Runs one edit and shows a refused one in the frame: the manager throws rather than write over
+    /// a stale shortcut list (TL-506), and an exception inside a GTK handler would only reach the log.
+    /// </summary>
+    private void Report(Action edit)
+    {
+        try
+        {
+            edit();
+        }
+        catch (TilerException error)
+        {
+            _footerStatus.SetLabel(error.Detail);
+        }
     }
 
     private void Apply(ShortcutsRowState state)
@@ -161,21 +182,21 @@ internal sealed class ShortcutsSection
     {
         var box = Box.New(Orientation.Horizontal, Layout.ROW_SPACING);
         box.Append(Confirmed("Reset to defaults", "Reset all 11 shortcuts to their defaults?",
-            "Reset", () =>
+            "Reset", () => Report(() =>
             {
                 var skipped = _controller.ResetToDefaults();
                 _footerStatus.SetLabel(skipped.Count == 0
                     ? ""
                     : $"Skipped {string.Join(", ", skipped.Select(c => $"{PositionNames.Display(c.Position)} (in use by {c.Owner})"))}");
                 Refresh();
-            }));
+            })));
         box.Append(Confirmed("Remove all Tiler shortcuts", "Remove all 11 Tiler shortcuts? Your bindings are kept.",
-            "Remove all", () =>
+            "Remove all", () => Report(() =>
             {
                 var removed = _controller.RemoveAll().Removed.Count;
                 _footerStatus.SetLabel(removed == 0 ? "No Tiler shortcuts to remove" : $"Removed {removed}");
                 Refresh();
-            }));
+            })));
         return box;
     }
 

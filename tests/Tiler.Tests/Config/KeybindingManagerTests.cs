@@ -51,6 +51,23 @@ public sealed class KeybindingManagerTests
     }
 
     [Fact]
+    public void EnsureAll_UnlistedPathWithEmptyCommand_IsRecreatedNotRejected()
+    {
+        // The fail-closed guard in CurrentPaths() must not swallow doctor's repair path: an entry
+        // whose block is still there but has no command is inert, not the truncation signature.
+        var path = KeybindingManager.PathFor(Position.LeftHalf);
+        _store.SetEntryString(path, "name", "tiler-left-half");
+        _store.SetEntryString(path, "binding", "<Super>h");
+
+        var report = Manager().EnsureAll();
+
+        Assert.Contains("left-half", report.Created);
+        Assert.Empty(report.Repaired);
+        Assert.Contains(path, _store.Paths);
+        Assert.Equal("tiler left-half", _store.GetEntryString(path, "command"));
+    }
+
+    [Fact]
     public void EnsureAll_AfterChannelChange_RepairsEveryCommandAndKeepsBindings()
     {
         Manager().EnsureAll();
@@ -156,6 +173,52 @@ public sealed class KeybindingManagerTests
         Assert.Contains(path, _store.Paths);
         Assert.Equal("<Super><Shift>1", _store.GetEntryString(path, "binding"));
         Assert.Equal("tiler left-third", _store.GetEntryString(path, "command"));
+    }
+
+    [Fact]
+    public void SetBinding_StaleListRead_WritesNothingAndRaises()
+    {
+        // TL-506's measured corruption: every entry block survived, the list read came back
+        // truncated to one path. Appending onto it would commit that truncation.
+        var manager = Manager();
+        manager.EnsureAll();
+        var full = KeybindingManager.PathFor(Position.Full);
+        _store.Paths.Clear();
+        _store.Paths.Add(full);
+
+        var error = Assert.Throws<KeybindingListUnreadable>(() => manager.SetBinding(Position.LeftHalf, "<Ctrl>B"));
+
+        Assert.Equal(11, _store.SetCustomPathsCalls); // EnsureAll's eleven; the guarded edit added none
+        Assert.Contains(KeybindingManager.PathFor(Position.LeftHalf), error.MissingPaths);
+        Assert.Equal(10, error.MissingPaths.Count);
+        Assert.Equal("could not read your shortcuts; nothing was changed", error.Detail);
+        Assert.DoesNotContain(KeybindingManager.PathFor(Position.LeftHalf), _store.Paths);
+    }
+
+    [Fact]
+    public void SetBinding_AppendKeepsEveryExistingPath()
+    {
+        var foreign = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/";
+        var sibling = KeybindingManager.PathFor(Position.Full);
+        _store.SetCustomPaths([sibling, foreign]);
+        _store.SetEntryString(sibling, "command", "tiler full");
+
+        Manager().SetBinding(Position.LeftHalf, "<Ctrl>B");
+
+        Assert.Equal(2, _store.SetCustomPathsCalls); // the seed write plus exactly one append
+        Assert.Equal([sibling, foreign, KeybindingManager.PathFor(Position.LeftHalf)], _store.Paths);
+    }
+
+    [Fact]
+    public void SetBinding_PostWriteMismatch_RaisesWithoutASecondWrite()
+    {
+        // Tripwire only: a backend that kept nothing must be reported, never rewritten.
+        _store.DropPathsOnWrite = true;
+
+        var error = Assert.Throws<KeybindingListInconsistent>(() => Manager().SetBinding(Position.Full, "<Ctrl>B"));
+
+        Assert.Equal(1, _store.SetCustomPathsCalls);
+        Assert.Equal("shortcuts may be inconsistent — run `tiler doctor`", error.Detail);
     }
 
     [Fact]
