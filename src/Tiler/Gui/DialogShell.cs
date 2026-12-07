@@ -55,34 +55,49 @@ internal static class DialogShell
                 ? new HelperSection(new HelperController(config, HelperSeams), config)
                 : null;
 
-            var sections = Box.New(Orientation.Vertical, 12);
-            sections.SetMarginTop(12);
-            sections.SetMarginStart(12);
-            sections.SetMarginEnd(12);
+            var sections = Box.New(Orientation.Vertical, Layout.SECTION_SPACING);
+            sections.SetMarginTop(Layout.PAGE_MARGIN);
+            sections.SetMarginBottom(Layout.PAGE_MARGIN);
+            sections.SetMarginStart(Layout.PAGE_MARGIN);
+            sections.SetMarginEnd(Layout.PAGE_MARGIN);
             foreach (var title in SECTIONS)
             {
                 Widget? content = title switch
                 {
-                    "Status" => status.Box,
+                    "Status" => status.Root,
                     "Shortcuts" => new ShortcutsSection(shortcuts, config).Root,
                     // No frame at all off Wayland: the helper is not a problem there.
                     "Helper" => helper?.Root,
-                    _ => Label.New("no content yet"),
+                    _ => new AboutSection().Root,
                 };
                 if (content is null)
                 {
                     continue;
                 }
 
+                content.SetMarginTop(Layout.FRAME_PADDING);
+                content.SetMarginBottom(Layout.FRAME_PADDING);
+                content.SetMarginStart(Layout.FRAME_PADDING);
+                content.SetMarginEnd(Layout.FRAME_PADDING);
+
                 var frame = Frame.New(title);
                 frame.SetChild(content);
                 sections.Append(frame);
             }
 
+            // The sections scroll instead of pushing the window: a natural height taller than the
+            // nominal one used to grow the window past the bottom of the display.
+            var scroller = ScrolledWindow.New();
+            scroller.SetPolicy(PolicyType.Never, PolicyType.Automatic);
+            scroller.SetPropagateNaturalHeight(false);
+            scroller.SetChild(sections);
+
             var window = ApplicationWindow.New(app);
             window.SetTitle(WINDOW_TITLE);
-            window.SetDefaultSize(400, 520);
-            window.SetChild(sections);
+            // Same name the desktop entry and the hicolor icon use, so the shell matches them.
+            window.SetIconName(APPLICATION_ID);
+            window.SetDefaultSize(Layout.WINDOW_WIDTH, WindowHeight());
+            window.SetChild(scroller);
 
             var gathering = false;
             void RefreshStatus()
@@ -177,6 +192,23 @@ internal static class DialogShell
         args is ["--cycles", var value] && int.TryParse(value, out var count) && count > 0 ? count : null;
 
     /// <summary>
+    /// The nominal height, clamped to the first monitor. GDK4 exposes no work area, so that monitor's
+    /// geometry minus the title bar and panel allowance stands in for one.
+    /// </summary>
+    private static int WindowHeight()
+    {
+        if (Gdk.Display.GetDefault()?.GetMonitors() is not { } monitors || monitors.GetNItems() == 0
+            || monitors.GetObject(0) is not Gdk.Monitor monitor)
+        {
+            return Layout.WINDOW_HEIGHT;
+        }
+
+        monitor.GetGeometry(out var geometry);
+        return Math.Max(Layout.MIN_WINDOW_HEIGHT,
+            Math.Min(Layout.WINDOW_HEIGHT, geometry.Height - Layout.DISPLAY_MARGIN));
+    }
+
+    /// <summary>
     /// The Status frame's four rows: a dot and a detail line each, built once and updated in place,
     /// so a re-gather rewrites text and never the widget tree.
     /// </summary>
@@ -188,11 +220,13 @@ internal static class DialogShell
 
         public StatusSection()
         {
-            _rows = StatusModel.Placeholder.Select(Add).ToArray();
+            Root.SetColumnSpacing(Layout.COLUMN_SPACING);
+            Root.SetRowSpacing(Layout.ROW_SPACING);
+            _rows = StatusModel.Placeholder.Select((row, index) => Add(row, index)).ToArray();
             Render(StatusModel.Placeholder);
         }
 
-        public Box Box { get; } = Box.New(Orientation.Vertical, 6);
+        public Grid Root { get; } = Grid.New();
 
         public void Render(IReadOnlyList<StatusRow> rows)
         {
@@ -205,18 +239,17 @@ internal static class DialogShell
             }
         }
 
-        private (Label Dot, Label Detail) Add(StatusRow row)
+        private (Label Dot, Label Detail) Add(StatusRow row, int index)
         {
-            var line = Box.New(Orientation.Horizontal, 8);
             var dot = Label.New(DOT);
             dot.SetValign(Align.Start);
             var detail = Label.New(row.Detail);
             detail.SetXalign(0f);
             detail.SetHexpand(true);
             detail.SetWrap(true);
-            line.Append(dot);
-            line.Append(detail);
-            Box.Append(line);
+            // Two columns, so every dot sits above the next and every line of text starts at the same x.
+            Root.Attach(dot, 0, index, 1, 1);
+            Root.Attach(detail, 1, index, 1, 1);
             return (dot, detail);
         }
 

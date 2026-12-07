@@ -27,6 +27,9 @@ env:
   STARTUP_BASELINE_MS: 0
   # Raise the sample count instead of the budget if the p95 trips on a shared runner.
   STARTUP_SAMPLES: 100
+  # `tiler gui` first frame on the CI runner (settings-dialog.md). Its own metric, warn-only: the
+  # 150 ms above is the CLI's p95 startup path, not the dialog's first frame.
+  FIRST_FRAME_BUDGET_MS: 500
 
 jobs:
   build:
@@ -54,6 +57,24 @@ jobs:
           node --input-type=module --check < src/Tiler.Helper/extension.js
           test "$(wc -l < src/Tiler.Helper/extension.js)" -le 300
           node --test src/Tiler.Helper/tests/*.test.mjs
+      # The app-grid entry and its icon are shipped as files (docs/packaging/obs.md names the
+      # .desktop), so validating and rendering them here is the automated half of "appears in GNOME
+      # Activities"; a missing or unrenderable icon fails this required check. GNOME only matches a
+      # running window to the desktop entry whose file name is the application id, so assert the
+      # file name, `Icon=` and `DialogShell.APPLICATION_ID` all carry the same id (a `Tiler.desktop`
+      # file name is what made the dock fall back to a generic icon).
+      - name: desktop launcher + icon
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends desktop-file-utils librsvg2-bin
+          desktop_file=packaging/desktop/dev.blange.tiler.desktop
+          app_id=$(grep -oP 'APPLICATION_ID = "\K[^"]+' src/Tiler/Gui/DialogShell.cs)
+          desktop-file-validate "$desktop_file"
+          test -n "$app_id"
+          test "$(basename "$desktop_file" .desktop)" = "$app_id"
+          test "$(sed -n 's/^Icon=//p' "$desktop_file")" = "$app_id"
+          rsvg-convert -w 128 -h 128 packaging/desktop/icons/hicolor/scalable/apps/dev.blange.tiler.svg -o /tmp/icon.png
+          test -s /tmp/icon.png
 
   test:
     name: test
@@ -186,7 +207,14 @@ jobs:
       - name: publish (${{ matrix.rid }})
         run: dotnet publish src/Tiler/Tiler.csproj -c Release -r ${{ matrix.rid }} -o out
       # The scaffold stability run from the spike, now against the shipped subcommand.
+      # The first-frame metric runs on cairo: GTK's default order probes GL and then Vulkan, and on a
+      # GPU-less runner that probe plus llvmpipe init is the entire number (fresh ubuntu-24.04
+      # container, first run: 1518 ms default vs 275 ms cairo, of which the dialog's four frames and
+      # eleven rows are 23 ms). The software renderer is also where a machine without GPU
+      # acceleration lands, so this measures the dialog, not Mesa.
       - name: stability (50 open/close cycles)
+        env:
+          GSK_RENDERER: cairo
         run: |
           set -euo pipefail
           xvfb-run -a ./out/tiler gui --cycles 50 | tee gui-cycles.txt
@@ -228,6 +256,10 @@ jobs:
         run: |
           set -euo pipefail
           first=$(awk '/first-frame-ms/ { print $2 }' gui-cycles.txt)
+          over=$(awk -v f="$first" -v b="$FIRST_FRAME_BUDGET_MS" 'BEGIN { print (f >= b) ? "yes" : "no" }')
+          if [ "$over" = yes ]; then
+            echo "::warning title=first frame::${{ matrix.rid }} first frame $first ms is over the $FIRST_FRAME_BUDGET_MS ms target (warn-only)."
+          fi
           bytes=$(stat -c%s out/tiler)
           mib=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')
           {

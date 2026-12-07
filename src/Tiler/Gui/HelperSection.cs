@@ -38,7 +38,7 @@ internal sealed class HelperSection
         _detail.SetWrap(true);
         Apply(StatusModel.Placeholder.First(row => row.Label == nameof(Subsystem.Helper)));
 
-        var status = Box.New(Orientation.Horizontal, 8);
+        var status = Box.New(Orientation.Horizontal, Layout.COLUMN_SPACING);
         status.Append(_dot);
         status.Append(_detail);
 
@@ -52,7 +52,7 @@ internal sealed class HelperSection
         _remove = Button.NewWithLabel("Uninstall helper");
         _remove.OnClicked += (_, _) => RunAsync(_ => _controller.RemoveAsync());
 
-        var buttons = Box.New(Orientation.Horizontal, 6);
+        var buttons = Box.New(Orientation.Horizontal, Layout.ROW_SPACING);
         buttons.Append(_install);
         buttons.Append(_remove);
 
@@ -74,7 +74,7 @@ internal sealed class HelperSection
         Root.OnDestroy += (_, _) => _config.KeyChanged -= OnKeyChanged;
     }
 
-    public Box Root { get; } = Box.New(Orientation.Vertical, 6);
+    public Box Root { get; } = Box.New(Orientation.Vertical, Layout.ROW_SPACING);
 
     /// <summary>Repaint the status line from a doctor gather — at open and on every 5 s refresh.</summary>
     public void Render(IReadOnlyList<DoctorRow> rows) => Apply(HelperController.Compose(rows));
@@ -124,7 +124,7 @@ internal sealed class HelperSection
 
     private static Box Explainer()
     {
-        var box = Box.New(Orientation.Vertical, 6);
+        var box = Box.New(Orientation.Vertical, Layout.ROW_SPACING);
         foreach (var line in HelperController.ExplainerLines)
         {
             var label = Label.New(line);
