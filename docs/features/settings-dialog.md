@@ -64,7 +64,7 @@ means the real dialog was driven on that session; a cell that cannot exist says 
 
 | Session × architecture | Result | Evidence |
 |---|---|---|
-| Wayland × x64 | **Pass**, RSS rule **fails** (see below) | Run 1 machine evidence: `bash scripts/gui-matrix-rss.sh ./out/tiler` on the AOT binary — 50 cycles, exit 0, `first-frame-ms 81.0`, 0 gircore warnings, isolation proof passed and `~/.config/dconf/user` sha256 `3679401…a6d6e7` identical before and after. Real-session click-through (Run 2): **pending** |
+| Wayland × x64 | **Not passed** — RSS rule fails, open finding (see below) | Run 1 machine evidence: `bash scripts/gui-matrix-rss.sh ./out/tiler` on the AOT binary — 50 cycles, exit 0, `first-frame-ms 81.0`, 0 gircore warnings, isolation proof passed and `~/.config/dconf/user` sha256 `3679401…a6d6e7` identical before and after. Real-session click-through (Run 2): **pending** |
 | Wayland × arm64 | accepted limitation — no arm64 desktop here | CI job `gui (linux-arm64)` in `.github/workflows/ci.yml` runs the same `--cycles 50` smoke on native arm64 hardware; the GUI is **not** cut for arm64 (M0 spike, both arches) |
 | X11 × x64 | N/A by design | An X11 session is rejected with exit 6, never tiled through `$DISPLAY` ([cli.md](cli.md) ## Exit codes) |
 | X11 × arm64 | N/A by design | same |
@@ -74,10 +74,18 @@ visible there and absent from the caller's environment, and the real db hash is 
 and after the run; the temporary db is deleted. Stability: 50/50 windows, exit 0, 0 gircore
 "obsolete dotnet instance" warnings. Memory: **the plan's rule fails** — 25 VmRSS samples,
 quintile medians 79,900 / 113,088 / 128,784 / 144,084 / 157,756 KiB, i.e. +78 MiB against the
-2 MiB allowance above the first quintile. Recorded as measured; the rule is not tuned and the
-cause is not yet established (managed heap stayed at 5–11 MB across the same cycles, so this is
-native/GTK arena growth, unreclaimed by the allocator). This is an open finding for the user,
-not a passing cell.
+2 MiB allowance above the first quintile, so this cell did not pass and the finding is open.
+What the numbers say: the peak grows ~1.3 MiB per open/close cycle with no plateau (peaks at
+1 / 5 / 10 / 25 / 50 / 100 / 150 cycles: 91.8 / 109.4 / 114.7 / 134.8 / 161.8 / 223.3 / 273.5
+MiB), and three controls narrow where it is not. A bare GTK4 window on the same box with the
+same probe grows ~0.11 MiB/cycle (M0 spike, 1 / 50 / 150 → 118.1 / 126.0 / 135.1 MiB), so GTK
+itself is not it. The managed heap stays at 5–11 MB across the same cycles, so the retained
+memory is native. glibc trimming changes nothing (`MALLOC_TRIM_THRESHOLD_=0 MALLOC_TOP_PAD_=0
+MALLOC_ARENA_MAX=1` at 50 cycles → 156.3 MiB), so allocator retention is out. A build without
+this branch's three fixes measured the same curve, so TL-506 did not introduce it. The excess
+therefore sits in this dialog's per-window construction (≈50 widgets plus section state against
+the spike's two), and a timeboxed hunt did not name the retainer: an open finding for the user,
+whose ring is this criterion.
 
 **Provenance — two rounds.** The first click-through (v1 build) found three defects, all fixed
 in this branch on 2026-12-07:
@@ -102,8 +110,10 @@ in this branch on 2026-12-07:
   `SetBinding_StaleListRead_WritesNothingAndRaises`,
   `SetBinding_AppendKeepsEveryExistingPath`,
   `SetBinding_PostWriteMismatch_RaisesWithoutASecondWrite`, and
-  `EnsureAll_UnlistedPathWithEmptyCommand_IsRecreatedNotRejected` pinning that the guard leaves
-  `doctor`'s self-healing intact.
+  `EnsureAll_UnlistedPathWithEmptyCommand_IsRecreatedNotRejected` and
+  `EnsureAll_UnlistedPathWithLiveCommand_RelistsItInsteadOfRejecting` pinning that the guard
+  leaves `doctor`'s self-healing intact — the guard refuses only the dialog's edit, or a user in
+  the truncated state could never repair it.
 - **C — the harness's isolation did not hold.** Its `XDG_CONFIG_HOME` redirect did not provably
   keep the product off the caller's dconf db. Replaced by a named dconf database
   (`DCONF_PROFILE=user-db:…`, the private-bus plan's substitute: this host has neither

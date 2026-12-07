@@ -56,7 +56,17 @@ over our default.
 - **Uninstall:** `RemoveAll()` deletes exactly the entries whose path is ours and whose
   `command` matches our template; anything else is untouched. Offered as
   `tiler doctor --remove-keybindings` (and post-v1: an uninstall script).
-- **Idempotent:** running `EnsureAll()` any number of times converges to the same state.
+- **Idempotent:** running `EnsureAll()` any number of times converges to the same state. An entry
+  whose path fell out of `custom-keybindings` while its `command` still lives (the signature a
+  stale read leaves behind) is **re-listed** there, not rejected — `tiler doctor
+  --install-keybindings` is the command that repairs that state, so it must not refuse it.
+- **Stale-list guard (dialog edits only):** `SetBinding()` refuses a read that misses a Tiler path
+  whose `command` still lives — typed `KeybindingListUnreadable`, nothing written, the dialog says
+  "could not read your shortcuts; nothing was changed". It is the one path a user edit could
+  corrupt; the repair commands above heal the same state.
+- **Exit codes:** `tiler doctor --install-keybindings` / `--remove-keybindings` exit 0 whenever the
+  write happened, and 7 only when the media-keys schema is missing (cli.md ## Exit codes) — that
+  session cannot register shortcuts at all, so there is nothing to converge.
 
 ## Semantics & limits (honest)
 
