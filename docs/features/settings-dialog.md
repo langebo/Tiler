@@ -67,7 +67,7 @@ means the real dialog was driven on that session; a cell that cannot exist says 
 
 | Session × architecture | Result | Evidence |
 |---|---|---|
-| Wayland × x64 | **Accepted limitation** — stability passes; the RSS rule fails at ~1.3 MiB per open/close cycle (accepted 2026-12-07, see below) | Run 1 machine evidence: `bash scripts/gui-matrix-rss.sh ./out/tiler` on the AOT binary — 50 cycles, exit 0, `first-frame-ms 81.0`, 0 gircore warnings, isolation proof passed and `~/.config/dconf/user` sha256 `3679401…a6d6e7` identical before and after. Real-session click-through (Run 2): **pending** |
+| Wayland × x64 | **Pass** for the dialog (sign-off below); RSS criterion **accepted limitation** (~1.3 MiB per open/close cycle, see below) | Run 1 machine evidence: `bash scripts/gui-matrix-rss.sh ./out/tiler` on the AOT binary — 50 cycles, exit 0, `first-frame-ms 81.0`, 0 gircore warnings, isolation proof passed and `~/.config/dconf/user` sha256 `3679401…a6d6e7` identical before and after. Real-session click-through: **signed off** 2026-12-08 on build `0ed00d2` (Run 2c, see below) |
 | Wayland × arm64 | accepted limitation — no arm64 desktop here | CI job `gui (linux-arm64)` in `.github/workflows/ci.yml` runs the same `--cycles 50` smoke on native arm64 hardware; the GUI is **not** cut for arm64 (M0 spike, both arches) |
 | X11 × x64 | N/A by design | An X11 session is rejected with exit 6, never tiled through `$DISPLAY` ([cli.md](cli.md) ## Exit codes) |
 | X11 × arm64 | N/A by design | same |
@@ -191,11 +191,26 @@ dependency (§ Testing). Manual check that covers it, on the next Run 2: click o
 keystroke changes nothing), click the box again and press Escape (row clears), and click a second
 row while the first is armed (only the second one captures).
 
-**Sign-off: pending the Run 2 re-run** — the real-session click-through (immediate label update
-per capture, clear/toggle state, live grab of a captured combo tiling the focused window,
-close/reopen, Helper rows) on the build carrying D's and E's fixes. The first Run 2 found D, and
-the re-run found E, both as above; this matrix gets its initials, name and date after the next
-re-run. Run 1 above is machine evidence only.
+**Sign-off: Boris, 2026-12-08** — real-session click-through (Run 2c) on the AOT build `0ed00d2`
+carrying D's and E's fixes, workstation openSUSE Tumbleweed / GNOME Shell 51.1 / GTK 4.24.2 /
+Wayland, `first-frame-ms 45.4`, zero gircore warnings, and the two shortcut subtrees byte-identical
+to the pre-run backup afterwards. Every checklist line behaved as specified: the capture box arms
+on click and ends after one combination (a following unrelated keystroke changes nothing, the
+situation that cost the user a binding earlier), `<Super>` survives capture, Escape clears,
+toggles and labels survive close/reopen, Helper and About render live, and the captured combo
+tiles the focused window. Two findings from this run are recorded rather than fixed here:
+
+- **Firefox ignores quarter and middle-half placements** while Ghostty and GNOME Text Editor tile
+  correctly with the same bindings on the same session. The computed rectangles are verified
+  correct (`--dry-run`: `LeftQuarter -> x=0 y=32 480x1168`, `RightQuarter -> x=1440 …`) and
+  `tiler doctor` is green (wayland, helper 1.0.0, `1920x1200`, work area `1920x1168 at 0,32`,
+  scaling 1.0), so this is a window-constraint interaction in that application, not a Tiler
+  geometry bug — out of this task's scope, worth its own look if it recurs.
+- **One GDK warning at close** (`gdk_frame_timings_presented() called on discarded frame`) —
+  cosmetic, no crash, no wrapper warnings; noted so a future run does not treat it as new.
+
+The first Run 2 found D, the second found E, both as above; this sign-off is on the build that
+carries both fixes. Run 1 above is machine evidence only.
 
 ## M0 spike result — **Pass**
 
