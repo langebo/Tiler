@@ -12,8 +12,8 @@ namespace Tiler.Gui;
 /// </summary>
 internal sealed class ShortcutsSection
 {
-    private const uint ESCAPE_KEYVAL = 0xff1b;
     private const string HINT = "Use Ctrl, Alt or Super with a supported key, such as a letter, digit or arrow.";
+    private const string WAITING = "Waiting for a combination — press it now, or Escape to clear this row.";
     private const string DISABLED = "Disabled";
     private const string AMBER_DOT = "<span foreground=\"#e5a50a\">●</span>";
 
@@ -27,6 +27,10 @@ internal sealed class ShortcutsSection
     // Set while repainting: a programmatic switch update emits state-set too, and that echo must not
     // be written through as a user toggle.
     private bool _painting;
+
+    // At most one row captures keys at a time, and only after the user asked it to: a box left listening
+    // would rewrite a binding on any later keystroke meant for something else (TL-506 defect E).
+    private Position? _armed;
 
     public ShortcutsSection(ShortcutsController controller, GSettingsConfig config)
     {
@@ -84,9 +88,11 @@ internal sealed class ShortcutsSection
 
         // A button is focusable and Tab-reachable, so the capture box is usable by mouse and keyboard
         // alike; the key controller runs in the capture phase to see the press before the button
-        // consumes Space/Return as its own activation.
+        // consumes Space/Return as its own activation — which is how an unarmed box is opened from the
+        // keyboard, so an unarmed row must let those presses through.
         var capture = Button.NewWithLabel(DISABLED);
         capture.SetHexpand(true);
+        capture.OnClicked += (_, _) => Arm(position);
         var keys = EventControllerKey.New();
         keys.SetPropagationPhase(PropagationPhase.Capture);
         keys.OnKeyPressed += (_, args) => OnKeyPressed(position, args.Keyval, (uint)args.State);
@@ -121,29 +127,49 @@ internal sealed class ShortcutsSection
         return false; // let GTK apply the state; Apply already holds the controller's answer
     }
 
+    /// <summary>Clicking the box arms that row (and with it disarms any other): one capture per arm.</summary>
+    private void Arm(Position position)
+    {
+        if (_armed == position)
+        {
+            return;
+        }
+
+        Disarm();
+        _armed = position;
+        _rows[position].Hint.SetLabel(WAITING);
+    }
+
+    private void Disarm()
+    {
+        if (_armed is { } armed)
+        {
+            _rows[armed].Hint.SetLabel("");
+        }
+
+        _armed = null;
+    }
+
     private bool OnKeyPressed(Position position, uint keyval, uint state)
     {
-        if (keyval == ESCAPE_KEYVAL)
+        switch (CaptureArming.Decide(_armed == position, keyval, state, out var accelerator))
         {
-            _rows[position].Hint.SetLabel("");
-            Report(() => Apply(_controller.Clear(position)));
-            return true;
+            case CapturePress.PassThrough:
+                return false;
+            case CapturePress.Swallow:
+                return true;
+            case CapturePress.Reject:
+                _rows[position].Hint.SetLabel(HINT);
+                return true;
+            case CapturePress.Clear:
+                Disarm();
+                Report(() => Apply(_controller.Clear(position)));
+                return true;
+            default:
+                Disarm();
+                Report(() => Apply(_controller.Capture(position, accelerator!)));
+                return true;
         }
-
-        // Modifiers themselves must not report as a rejected press; the user is still holding them.
-        if (AcceleratorFormat.IsModifierKey(keyval))
-        {
-            return true;
-        }
-
-        if (AcceleratorFormat.Format(keyval, state) is not { } accelerator)
-        {
-            _rows[position].Hint.SetLabel(HINT);
-            return true;
-        }
-
-        Report(() => Apply(_controller.Capture(position, accelerator)));
-        return true;
     }
 
     /// <summary>
@@ -175,7 +201,11 @@ internal sealed class ShortcutsSection
             _painting = false;
         }
         row.Capture.SetLabel(state.Binding.Length > 0 ? state.Binding : DISABLED);
-        row.Hint.SetLabel("");
+        if (_armed != state.Position)
+        {
+            row.Hint.SetLabel("");
+        }
+
         row.Conflict.SetMarkup(state.ConflictOwner is null ? "" : AMBER_DOT);
         row.Conflict.SetHasTooltip(state.ConflictOwner is not null);
         row.Conflict.SetTooltipText(state.ConflictOwner is { } owner ? $"In use by {owner}" : "");
