@@ -31,7 +31,10 @@ file: "Tiler Settings").
    (Wayland), install channel. One-line verdict per row, red/amber/green dot.
 2. **Shortcuts** — one row per position: enable toggle + accelerator editor
    (GNOME `GtkAccelEditor`-style: user presses the combo, we write the GSettings
-   accelerator string). Buttons: *Reset to defaults*, *Remove all Tiler shortcuts*.
+   accelerator string). The box reads keys only after a click on it — or Space/Return on
+   the focused button — and one accepted combination ends that capture; an unarmed row
+   shows its stored binding and consumes nothing. Buttons: *Reset to defaults*, *Remove
+   all Tiler shortcuts*.
 3. **Helper (Wayland only)** — status, *Install/Reinstall helper*, *Restart shell
    prompt* (explanatory), *Uninstall helper*.
 4. **About** — version, links (repo, blange.dev), `doctor` output copy button.
@@ -166,11 +169,33 @@ the sections' own `OnDestroy` handlers never ran and every closed window leaked 
 subscriptions. `ShortcutsSection.Detach()` / `HelperSection.Detach()` are now called from the
 window's `destroy`.
 
+**E — the capture box was always listening (found by Run 2b, the same real session, after D's
+fix).** The user reported: a combination registers, and "I would then expect that to be done.
+Currently capture-mode stays active and I can register a different combination immediately …
+otherwise I ran into the situation of accidentally registering something even though I wanted to
+do something completely different." Cause: `ShortcutsSection` put an `EventControllerKey` on
+capture button in the capture phase and handled every key press for the row's whole lifetime, so
+nothing distinguished "the user asked to capture" from "a key arrived while that button had
+focus" — every later keystroke silently rewrote the binding. Fixed: a row is armed by a click (or
+Space/Return, which the unarmed controller now lets through to the button's own activation) and
+one valid combination — or Escape — ends the capture; while armed the row's existing hint label
+says it is waiting, an unusable press keeps it armed with the old hint text, and arming a row
+disarms any other, so exactly one box listens at a time. The write-through path (`Report`,
+`Capture`, `Clear`, `Toggle`), the union/guard behaviour and `Detach()` are unchanged. The
+"armed or not → what this press means" table is a GTK-free function (`Gui/CaptureArming.cs`),
+unit-tested by `CaptureArmingTests` (pass-through when unarmed, swallow a modifier, Escape
+clears, reject keeps it armed, a valid combination captures and so ends the capture); the widget
+wiring itself has **no headless test** — GTK-bound, and the repo takes no UI-automation
+dependency (§ Testing). Manual check that covers it, on the next Run 2: click one row's box, press
+`Super+Ctrl+B` (label shows `<Super><Ctrl>B`, the waiting hint clears, and a following unrelated
+keystroke changes nothing), click the box again and press Escape (row clears), and click a second
+row while the first is armed (only the second one captures).
+
 **Sign-off: pending the Run 2 re-run** — the real-session click-through (immediate label update
 per capture, clear/toggle state, live grab of a captured combo tiling the focused window,
-close/reopen, Helper rows) on the build carrying D's fix. The first Run 2 found D as above;
-this matrix gets its initials, name and date after the re-run. Run 1 above is machine evidence
-only.
+close/reopen, Helper rows) on the build carrying D's and E's fixes. The first Run 2 found D, and
+the re-run found E, both as above; this matrix gets its initials, name and date after the next
+re-run. Run 1 above is machine evidence only.
 
 ## M0 spike result — **Pass**
 
