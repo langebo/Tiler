@@ -31,7 +31,10 @@ file: "Tiler Settings").
    (Wayland), install channel. One-line verdict per row, red/amber/green dot.
 2. **Shortcuts** — one row per position: enable toggle + accelerator editor
    (GNOME `GtkAccelEditor`-style: user presses the combo, we write the GSettings
-   accelerator string). Buttons: *Reset to defaults*, *Remove all Tiler shortcuts*.
+   accelerator string). The box reads keys only after a click on it — or Space/Return on
+   the focused button — and one accepted combination ends that capture; an unarmed row
+   shows its stored binding and consumes nothing. Buttons: *Reset to defaults*, *Remove
+   all Tiler shortcuts*.
 3. **Helper (Wayland only)** — status, *Install/Reinstall helper*, *Restart shell
    prompt* (explanatory), *Uninstall helper*.
 4. **About** — version, links (repo, blange.dev), `doctor` output copy button.
@@ -56,6 +59,158 @@ Behavior:
 GUI: no automated UI tests in v1 (Cypress-level tooling for GTK4 is not a dependency
 we take on). Manual matrix per M4: Wayland × x64 + arm64 × fresh profile.
 The accelerator→GSettings-write path **is** unit-tested (it's just the KeybindingManager).
+
+## Manual matrix (M4 sign-off — TL-506, 2026-12-07)
+
+Workstation: openSUSE Tumbleweed, GNOME Shell 51.1, GTK 4.24.2, Wayland session. "Executed"
+means the real dialog was driven on that session; a cell that cannot exist says so.
+
+| Session × architecture | Result | Evidence |
+|---|---|---|
+| Wayland × x64 | **Pass** for the dialog (sign-off below); RSS criterion **accepted limitation** (~1.3 MiB per open/close cycle, see below) | Run 1 machine evidence: `bash scripts/gui-matrix-rss.sh ./out/tiler` on the AOT binary — 50 cycles, exit 0, `first-frame-ms 81.0`, 0 gircore warnings, isolation proof passed and `~/.config/dconf/user` sha256 `3679401…a6d6e7` identical before and after. Real-session click-through: **signed off** 2026-12-08 on build `0ed00d2` (Run 2c, see below) |
+| Wayland × arm64 | accepted limitation — no arm64 desktop here | CI job `gui (linux-arm64)` in `.github/workflows/ci.yml` runs the same `--cycles 50` smoke on native arm64 hardware; the GUI is **not** cut for arm64 (M0 spike, both arches) |
+| X11 × x64 | N/A by design | An X11 session is rejected with exit 6, never tiled through `$DISPLAY` ([cli.md](cli.md) ## Exit codes) |
+| X11 × arm64 | N/A by design | same |
+
+**Run 1 (measured 2026-12-07).** Isolation: the canary written under the named profile is
+visible there and absent from the caller's environment, and the real db hash is unchanged by it
+and after the run; the temporary db is deleted. Stability: 50/50 windows, exit 0, 0 gircore
+"obsolete dotnet instance" warnings. Memory: **the plan's rule fails** — 25 VmRSS samples,
+quintile medians 79,900 / 113,088 / 128,784 / 144,084 / 157,756 KiB, i.e. +78 MiB against the
+2 MiB allowance above the first quintile, so this cell did not pass and the finding is open.
+What the numbers say: the peak grows ~1.3 MiB per open/close cycle with no plateau (peaks at
+1 / 5 / 10 / 25 / 50 / 100 / 150 cycles: 91.8 / 109.4 / 114.7 / 134.8 / 161.8 / 223.3 / 273.5
+MiB), and three controls narrow where it is not. A bare GTK4 window on the same box with the
+same probe grows ~0.11 MiB/cycle (M0 spike, 1 / 50 / 150 → 118.1 / 126.0 / 135.1 MiB), so GTK
+itself is not it. The managed heap stays at 5–11 MB across the same cycles, so the retained
+memory is native. glibc trimming changes nothing (`MALLOC_TRIM_THRESHOLD_=0 MALLOC_TOP_PAD_=0
+MALLOC_ARENA_MAX=1` at 50 cycles → 156.3 MiB), so allocator retention is out. A build without
+this branch's three fixes measured the same curve, so TL-506 did not introduce it. What is left
+is this dialog's own per-window work — the sections it builds on top of the same GTK window —
+and a timeboxed retention hunt did not name the retainer.
+
+**Accepted limitation (maintainer decision, 2026-12-07).** The stability half of this cell is
+green (50/50 windows, exit 0, zero wrapper warnings); the memory rule is not, and the retention
+is accepted rather than fixed in v1: it is bounded by the dialog's process lifetime, a user opens
+and closes the settings window a handful of times per session (~1.3 MiB each, so tens of MiB in
+any realistic use), and the mechanism is not in the dialog's own bookkeeping — managed heaps are
+flat, the allocator and GTK are ruled out above, and the leading remaining hypothesis is that
+GirCore 0.8.1's toggle-ref keeps managed wrappers of widgets with signal handlers alive, so a
+closed window is never finalised natively. Acting on that hypothesis means a bindings upgrade
+(an AOT- and trim-sensitive dependency change) and a re-measured curve, which belongs in its own
+task, not in a sign-off task. Risk if that estimate is wrong: a scripted or long-running use of
+`tiler gui` (hundreds of open/close cycles without exiting) grows without plateau.
+
+**Re-run after the review fixes (same build rules).** `bash scripts/gui-matrix-rss.sh ./out/tiler`
+again on the fixed AOT binary: isolation proof passed, real db sha256 identical, 50/50 windows,
+exit 0, `first-frame-ms 76.6`, verdict **fail** — quintile medians 63,904 / 114,168 / 130,372 /
+144,296 / 157,356 KiB. The rule is not tuned and the finding is unchanged by the fixes.
+
+**Provenance — two rounds.** The first click-through (v1 build) found three defects, all fixed
+in this branch on 2026-12-07:
+
+- **A — wrappers finalised while native code held them.** gircore logged 289 "obsolete dotnet
+  instance still used by native code" warnings in one GC batch. The dying population is the
+  5-second Status gather's fresh `GirCoreKeybindingStore` (`Doctor.cs:81`) plus the transient
+  `Gio.Settings` per built-in schema in `Accelerators()`; the dialog's own store did not go dead
+  (it is rooted through the `OpenWindow` closure), and which single dead wrapper fed the
+  truncated read is not settled. Fixed: one store per process (`GirCoreKeybindingStore.Open()`
+  returns a `Lazy` shared instance, so doctor, the dialog and `tiler keybinding` read the same
+  native objects), `using` on the transient, and a lock around the entry cache the gather thread
+  shares. Tests: `KeybindingStore_Open_ReturnsTheProcessWideStore`,
+  `KeybindingStore_WrappersSurviveForcedGC`.
+- **B — a shortcut edit persisted a truncated `custom-keybindings` list.** Every entry block
+  survived while the list read came back cut to one path, and the edit appended onto it. Fixed
+  fail-closed: `KeybindingManager.CurrentPaths()` rejects a read that misses a Tiler path whose
+  `command` still lives (`KeybindingListUnreadable`, nothing written, the dialog's frame shows
+  "could not read your shortcuts; nothing was changed"), the append is a union of what was read
+  and the new path, and the post-write compare stays as a no-retry tripwire
+  (`KeybindingListInconsistent` → "shortcuts may be inconsistent — run `tiler doctor`"). Tests:
+  `SetBinding_StaleListRead_WritesNothingAndRaises`,
+  `SetBinding_AppendKeepsEveryExistingPath`,
+  `SetBinding_PostWriteMismatch_RaisesWithoutASecondWrite`, and
+  `EnsureAll_UnlistedPathWithEmptyCommand_IsRecreatedNotRejected` and
+  `EnsureAll_UnlistedPathWithLiveCommand_RelistsItInsteadOfRejecting` pinning that the guard
+  leaves `doctor`'s self-healing intact — the guard refuses only the dialog's edit, or a user in
+  the truncated state could never repair it.
+- **C — the harness's isolation did not hold.** Its `XDG_CONFIG_HOME` redirect did not provably
+  keep the product off the caller's dconf db. Replaced by a named dconf database
+  (`DCONF_PROFILE=user-db:…`, the private-bus plan's substitute: this host has neither
+  `dbus-daemon` nor `dbus-run-session`, and `dbus-broker` refuses to run standalone) with a
+  canary write/read proof, a sha256 of the real db before and after, and fail-closed abort
+  (`ISOLATION PROOF FAILED`) before any product interaction. Tests: `GuiMatrixScriptTests`
+  (leaking stub aborts, compliant stub proceeds).
+
+**D — the capture box dropped Super (found by Run 2, the real session; the machine run could not
+see it).** Run 2's human click-through reported the captured combo "registered without the super
+button", and for a Super-only attempt "label unchanged, no hint". Measured cause: GTK4 gives Super
+its own virtual mask, `GDK_SUPER_MASK = 1 << 26` — the bit a Wayland press actually carries —
+while `GDK_MOD4_MASK = 1 << 6` (`0x40`) is only the X11 modifier-name spelling.
+`src/Tiler/Gui/AcceleratorFormat.cs` had `private const uint MOD4 = 0x40;` as its sole Super bit,
+so `Super+Ctrl+B` formatted as `<Ctrl>B` and a Super-only press matched neither Ctrl nor Alt nor
+"Super" and returned null. That is also the mechanism behind the first run's `tiler-full`
+binding coming back as `'<Ctrl>B'`: the user held Super, the string never contained it. It does
+**not** explain defect B — the truncated list stays as recorded, unsettled as to which wrapper
+read stale; D explains only the missing `<Super>` part. Nothing was written in the failed attempt
+(the 11 Tiler entries and every binding in `~/.config/dconf/user` are byte-identical to the
+pre-run backup), so this was capture-side only. Fixed: both masks are declared and accepted as
+Super (`SUPER_MASK`, `<Super>` printed once, never twice), and the "needs Ctrl, Alt or Super" rule
+counts the Super bit on its own, so `Super+h` is now `<Super>H` while Shift alone is still
+rejected; the file stays GTK-free and unit-tested without a display. Tests:
+`SuperInEitherGdkSpelling_CountsAsAModifierAndPrintsOnce` (GDK4 bit, Super-only, Super+Alt, and
+the `0x40` compatibility alias) and `SuperWithAKeyThatCannotBeNamed_IsRejected` (the hint path),
+both red before the fix; the existing canonical-order and default-table theories now run on the
+GDK4 bit and pin `<Super><Ctrl>…` / `<Super><Alt>…` / then `<Shift>` ordering. The spelling in
+[keybindings.md](keybindings.md) ## Default bindings is unchanged — the fix makes the editor
+produce what the spec already listed.
+
+A fourth lifetime defect was found while fixing A: GTK4 emits `destroy` for toplevels only, so
+the sections' own `OnDestroy` handlers never ran and every closed window leaked its config
+subscriptions. `ShortcutsSection.Detach()` / `HelperSection.Detach()` are now called from the
+window's `destroy`.
+
+**E — the capture box was always listening (found by Run 2b, the same real session, after D's
+fix).** The user reported: a combination registers, and "I would then expect that to be done.
+Currently capture-mode stays active and I can register a different combination immediately …
+otherwise I ran into the situation of accidentally registering something even though I wanted to
+do something completely different." Cause: `ShortcutsSection` put an `EventControllerKey` on
+capture button in the capture phase and handled every key press for the row's whole lifetime, so
+nothing distinguished "the user asked to capture" from "a key arrived while that button had
+focus" — every later keystroke silently rewrote the binding. Fixed: a row is armed by a click (or
+Space/Return, which the unarmed controller now lets through to the button's own activation) and
+one valid combination — or Escape — ends the capture; while armed the row's existing hint label
+says it is waiting, an unusable press keeps it armed with the old hint text, and arming a row
+disarms any other, so exactly one box listens at a time. The write-through path (`Report`,
+`Capture`, `Clear`, `Toggle`), the union/guard behaviour and `Detach()` are unchanged. The
+"armed or not → what this press means" table is a GTK-free function (`Gui/CaptureArming.cs`),
+unit-tested by `CaptureArmingTests` (pass-through when unarmed, swallow a modifier, Escape
+clears, reject keeps it armed, a valid combination captures and so ends the capture); the widget
+wiring itself has **no headless test** — GTK-bound, and the repo takes no UI-automation
+dependency (§ Testing). Manual check that covers it, on the next Run 2: click one row's box, press
+`Super+Ctrl+B` (label shows `<Super><Ctrl>B`, the waiting hint clears, and a following unrelated
+keystroke changes nothing), click the box again and press Escape (row clears), and click a second
+row while the first is armed (only the second one captures).
+
+**Sign-off: Boris, 2026-12-08** — real-session click-through (Run 2c) on the AOT build `0ed00d2`
+carrying D's and E's fixes, workstation openSUSE Tumbleweed / GNOME Shell 51.1 / GTK 4.24.2 /
+Wayland, `first-frame-ms 45.4`, zero gircore warnings, and the two shortcut subtrees byte-identical
+to the pre-run backup afterwards. Every checklist line behaved as specified: the capture box arms
+on click and ends after one combination (a following unrelated keystroke changes nothing, the
+situation that cost the user a binding earlier), `<Super>` survives capture, Escape clears,
+toggles and labels survive close/reopen, Helper and About render live, and the captured combo
+tiles the focused window. Two findings from this run are recorded rather than fixed here:
+
+- **Firefox ignores quarter and middle-half placements** while Ghostty and GNOME Text Editor tile
+  correctly with the same bindings on the same session. The computed rectangles are verified
+  correct (`--dry-run`: `LeftQuarter -> x=0 y=32 480x1168`, `RightQuarter -> x=1440 …`) and
+  `tiler doctor` is green (wayland, helper 1.0.0, `1920x1200`, work area `1920x1168 at 0,32`,
+  scaling 1.0), so this is a window-constraint interaction in that application, not a Tiler
+  geometry bug — out of this task's scope, worth its own look if it recurs.
+- **One GDK warning at close** (`gdk_frame_timings_presented() called on discarded frame`) —
+  cosmetic, no crash, no wrapper warnings; noted so a future run does not treat it as new.
+
+The first Run 2 found D, the second found E, both as above; this sign-off is on the build that
+carries both fixes. Run 1 above is machine evidence only.
 
 ## M0 spike result — **Pass**
 

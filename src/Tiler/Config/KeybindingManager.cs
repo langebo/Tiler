@@ -66,6 +66,22 @@ internal sealed class KeybindingManager : IKeybindingManager
         var created = new List<string>();
         var repaired = new List<string>();
         var conflicts = new List<KeybindingConflict>();
+
+        // Healing pass, and the reason this command reads raw rather than through the edit guard:
+        // an entry whose path fell out of `custom-keybindings` keeps its block but is inert, and
+        // the guard refuses every write on that state — so `--install-keybindings`, whose whole job
+        // is repairing it, must re-list instead of refuse (the dialog's SetBinding keeps refusing).
+        var unlisted = ConfigDefaults.Positions
+            .Where(position => !paths.Contains(PathFor(position))
+                && _store.GetEntryString(PathFor(position), COMMAND_KEY).Length > 0)
+            .ToList();
+        if (unlisted.Count > 0)
+        {
+            paths.AddRange(unlisted.Select(PathFor));
+            _store.SetCustomPaths([.. paths]);
+            repaired.AddRange(unlisted.Select(ConfigDefaults.Token));
+        }
+
         foreach (var position in ConfigDefaults.Positions)
         {
             var path = PathFor(position);
@@ -75,7 +91,11 @@ internal sealed class KeybindingManager : IKeybindingManager
                 if (_store.GetEntryString(path, COMMAND_KEY) != CommandFor(position))
                 {
                     _store.SetEntryString(path, COMMAND_KEY, CommandFor(position));
-                    repaired.Add(ConfigDefaults.Token(position));
+                    // A re-listed path above may already carry the token.
+                    if (!repaired.Contains(ConfigDefaults.Token(position)))
+                    {
+                        repaired.Add(ConfigDefaults.Token(position));
+                    }
                 }
 
                 continue;
@@ -107,16 +127,47 @@ internal sealed class KeybindingManager : IKeybindingManager
         }
 
         var path = PathFor(position);
-        var paths = _store.GetCustomPaths();
+        var paths = CurrentPaths();
         if (!paths.Contains(path))
         {
             // An explicit binding wins over EnsureAll's conflict skip: an unlisted group is inert.
-            _store.SetCustomPaths([.. paths, path]);
+            var listed = new List<string>(paths) { path };
+            _store.SetCustomPaths([.. listed]);
+            // Tripwire only, no retry: a backend that kept none of our paths is a second lifetime
+            // bug, and rewriting would just corrupt again.
+            if (!_store.GetCustomPaths().ToHashSet().SetEquals(listed))
+            {
+                throw new KeybindingListInconsistent();
+            }
+
             _store.SetEntryString(path, NAME_KEY, NameFor(position));
             _store.SetEntryString(path, COMMAND_KEY, CommandFor(position));
         }
 
         _store.SetEntryString(path, BINDING_KEY, accelerator);
+    }
+
+    /// <summary>
+    /// The edit path's list read, fail-closed. TL-506 measured a stale read truncating
+    /// `custom-keybindings` to one path while every entry block survived; a path whose `command`
+    /// still lives but whose list entry is gone is that signature, so an edit on top of it would
+    /// drop the user's other shortcuts. Nothing is written then; the caller reports it. Only the
+    /// edit refuses: `EnsureAll` heals the same state instead, or the user would be stuck with a
+    /// live command no command can repair.
+    /// </summary>
+    private string[] CurrentPaths()
+    {
+        var paths = _store.GetCustomPaths();
+        var listed = paths.ToHashSet();
+        var unlisted = ConfigDefaults.Positions.Select(PathFor)
+            .Where(path => !listed.Contains(path) && _store.GetEntryString(path, COMMAND_KEY).Length > 0)
+            .ToList();
+        if (unlisted.Count > 0)
+        {
+            throw new KeybindingListUnreadable(unlisted);
+        }
+
+        return paths;
     }
 
     public KeybindingRemovalReport RemoveAll()

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Stand-in for the matrix binary in GuiMatrixScriptTests: one first-frame line, a marker so the
+# test can see whether the product was reached at all, and a short life so VmRSS gets sampled.
+set -uo pipefail
+
+case "${1:-}" in
+gui)
+	touch "$STUB_STATE/gui-invoked"
+	printf 'first-frame-ms 12.3\n'
+	if [ -n "${STUB_GUI_WARNING:-}" ]; then
+		printf '\n(tiler:1): gircore-WARNING **: wrappers died\n' >&2
+	fi
+	sleep 1
+	exit "${STUB_GUI_EXIT:-0}"
+	;;
+doctor)
+	printf 'ok   session wayland\n'
+	;;
+*)
+	printf 'stub tiler: unsupported argument "%s"\n' "${1:-}" >&2
+	exit 1
+	;;
+esac

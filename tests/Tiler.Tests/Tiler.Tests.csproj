@@ -10,6 +10,11 @@
     <Content Include="../../packaging/gnome-matrix.sh"
              Link="MatrixScript/gnome-matrix.sh"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The TL-506 GUI matrix run and the stubs its isolation tests put on PATH. -->
+    <Content Include="GuiMatrixStubs/*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../scripts/gui-matrix-rss.sh"
+             Link="GuiMatrixScript/gui-matrix-rss.sh"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
