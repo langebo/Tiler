@@ -15,7 +15,6 @@ internal sealed class ShortcutsSection
     private const string HINT = "Use Ctrl, Alt or Super with a supported key, such as a letter, digit or arrow.";
     private const string WAITING = "Waiting for a combination — press it now, or Escape to clear this row.";
     private const string DISABLED = "Disabled";
-    private const string AMBER_DOT = "<span foreground=\"#e5a50a\">●</span>";
 
     private readonly ShortcutsController _controller;
     private readonly GSettingsConfig _config;
@@ -101,18 +100,20 @@ internal sealed class ShortcutsSection
         var name = Label.New(PositionNames.Display(position));
         name.SetHalign(Align.Start);
 
-        var conflict = Label.New("");
+        var conflict = new TileIcons.SeverityDot(DoctorSeverity.Amber);
+        conflict.Widget.SetVisible(false);
         var hint = Label.New("");
         hint.SetHalign(Align.Start);
         hint.SetWrap(true);
 
-        // One grid for all eleven rows: name, capture and switch share their column geometry, so the
-        // cells line up. The hint sits on the row below, under the capture cell it explains.
-        _grid.Attach(name, 0, index * 2, 1, 1);
-        _grid.Attach(capture, 1, index * 2, 1, 1);
-        _grid.Attach(toggle, 2, index * 2, 1, 1);
-        _grid.Attach(conflict, 3, index * 2, 1, 1);
-        _grid.Attach(hint, 1, index * 2 + 1, 3, 1);
+        // One grid for all eleven rows: glyph, name, capture, switch and conflict share their column
+        // geometry, so the cells line up. The hint sits on the row below, under the capture cell it explains.
+        _grid.Attach(TileIcons.PositionIcon(position, Align.Center), 0, index * 2, 1, 1);
+        _grid.Attach(name, 1, index * 2, 1, 1);
+        _grid.Attach(capture, 2, index * 2, 1, 1);
+        _grid.Attach(toggle, 3, index * 2, 1, 1);
+        _grid.Attach(conflict.Widget, 4, index * 2, 1, 1);
+        _grid.Attach(hint, 2, index * 2 + 1, 3, 1);
 
         return new Row(toggle, capture, hint, conflict);
     }
@@ -206,14 +207,15 @@ internal sealed class ShortcutsSection
             row.Hint.SetLabel("");
         }
 
-        row.Conflict.SetMarkup(state.ConflictOwner is null ? "" : AMBER_DOT);
-        row.Conflict.SetHasTooltip(state.ConflictOwner is not null);
-        row.Conflict.SetTooltipText(state.ConflictOwner is { } owner ? $"In use by {owner}" : "");
+        row.Conflict.Widget.SetVisible(state.ConflictOwner is not null);
+        row.Conflict.Widget.SetTooltipText(state.ConflictOwner is { } owner ? $"In use by {owner}" : "");
     }
 
     private Widget Footer()
     {
+        // Right-aligned at the bottom of the column: the section's own actions, not more content.
         var box = Box.New(Orientation.Horizontal, Layout.ROW_SPACING);
+        box.SetHalign(Align.End);
         box.Append(Confirmed("Reset to defaults", "Reset all 11 shortcuts to their defaults?",
             "Reset", () => Report(() =>
             {
@@ -267,5 +269,5 @@ internal sealed class ShortcutsSection
         return button;
     }
 
-    private sealed record Row(Switch Toggle, Button Capture, Label Hint, Label Conflict);
+    private sealed record Row(Switch Toggle, Button Capture, Label Hint, TileIcons.SeverityDot Conflict);
 }

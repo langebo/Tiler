@@ -10,16 +10,21 @@ namespace Tiler.Gui;
 /// </summary>
 internal sealed class AboutSection
 {
-    private const string WEBSITE_URL = "https://blange.dev";
     private const string COPY_DOCTOR = "Copy doctor output";
     private const string COPIED = "copied";
+
+    /// <summary>Also what the header bar's About dialog shows, so the two cannot disagree.</summary>
+    public const string WEBSITE_URL = "https://blange.dev";
+
+    /// <summary>The 3-part version `tiler --version` prints; a 4-part one would read `0.1.0.0`.</summary>
+    public static string Version { get; } =
+        typeof(AboutSection).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
     private readonly Button _copy = Button.NewWithLabel(COPY_DOCTOR);
 
     public AboutSection()
     {
-        // 4-part assembly version would print `0.1.0.0`; three parts is what `tiler --version` shows.
-        var version = Label.New($"Tiler {typeof(AboutSection).Assembly.GetName().Version?.ToString(3) ?? "0.1.0"}");
+        var version = Label.New($"Tiler {Version}");
         version.SetXalign(0f);
 
         var repo = LinkButton.New(HelperController.REPO_URL);

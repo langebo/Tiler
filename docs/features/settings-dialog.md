@@ -54,11 +54,53 @@ Behavior:
 - All C#→GTK calls go through one `Gui/` module so the bindings surface stays auditable;
   no reflection in that module (AOT analyzer must stay clean).
 
+## Visual identity (TL-507)
+
+The dialog has to read as a designed GNOME app rather than a scaffold. Everything below is
+appearance; none of it changes behaviour.
+
+- **Chrome.** A `GtkHeaderBar` is the titlebar: the window title plus a menu button holding
+  *About Tiler* (a `Gtk.AboutDialog` with the app icon `dev.blange.tiler`, the version and
+  blange.dev — the same data the About section shows) and *Quit*. The About **section** stays in
+  the window: its copy-doctor-output button is content, not chrome.
+- **Hierarchy.** Each section is a `GtkFrame` — the theme's own card border, since `.card` is
+  libadwaita's and this dialog takes no libadwaita dependency — holding a `.title-4` heading label
+  above the content, with the single spacing scale in `Gui/Layout.cs`. Adwaita's built-in style
+  classes only, no custom CSS file, and the Shortcuts footer actions sit right-aligned at the
+  bottom of their column. The nominal window size stays `400×520`; its width is whatever the rows'
+  natural width is (measured 477 px before this pass, 505 px with the pictogram column).
+- **Pictograms.** `Gui/TileIcons.cs` draws every mark in cairo in the app icon's flat tile-grid
+  family: one per Status row's subsystem, the Helper row, and every Shortcuts row (the monitor
+  field with the region that binding tiles into accented), plus the severity verdicts as
+  rounded-square marks. Two tones of the widget's own foreground, so light and dark follow the
+  system theme; the app icon's `#3584e4` accent is the only fixed colour, and the verdicts keep the
+  GNOME green/amber/red the dot always had.
+- **No icon assets.** Nothing is added to an icon theme and no SVG is loaded at runtime: a shipped
+  SVG needs librsvg at runtime, and no theme symbol is in this family.
+
+### Screenshots
+
+```bash
+scripts/gui-screenshots.sh ./out/tiler after        # → screenshots/after-{light,dark}.png
+```
+
+Needs a real Wayland GNOME session (`XDG_SESSION_TYPE=wayland`, `WAYLAND_DISPLAY` set) with GTK4,
+and nothing else. The capture is the dialog's own test-only `tiler gui --screenshot <path>` flag
+(deliberately absent from [cli.md](cli.md), like `--cycles`): it renders the presented window
+through GTK and writes the PNG 3 s after the first frame, once the status gather has landed, then
+quits. A D-Bus capture is not available — GNOME Shell 51 answers `org.gnome.Shell.Screenshot`
+with "ScreenshotWindow is not allowed" for ordinary clients, and the portal has no window-only
+mode. The script forces `GTK_THEME=Adwaita:light|dark` for the two variants, fails loudly (non-zero)
+on a missing, unparsable or implausibly sized PNG, and reads the size tolerance as 300–2000 px per
+side so a scale-2 session works. `screenshots/` is gitignored: the PNGs are PR attachments, not
+commits.
+
 ## Testing
 
 GUI: no automated UI tests in v1 (Cypress-level tooling for GTK4 is not a dependency
 we take on). Manual matrix per M4: Wayland × x64 + arm64 × fresh profile.
-The accelerator→GSettings-write path **is** unit-tested (it's just the KeybindingManager).
+The accelerator→GSettings-write path **is** unit-tested (it's just the KeybindingManager), and so
+is the one GTK-free piece of the pictograms — the position→region table, by `TileIconsTests`.
 
 ## Manual matrix (M4 sign-off — TL-506, 2026-12-07)
 
