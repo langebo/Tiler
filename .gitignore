@@ -478,3 +478,6 @@ $RECYCLE.BIN/
 
 # Local publish output (dotnet publish -o out)
 out/
+
+# TL-507: the settings dialog screenshot pair (scripts/gui-screenshots.sh) — PR attachments only.
+screenshots/
