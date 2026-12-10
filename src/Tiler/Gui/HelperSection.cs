@@ -11,13 +11,12 @@ namespace Tiler.Gui;
 /// </summary>
 internal sealed class HelperSection
 {
-    private const string DOT = "●";
     private const string WORKING = "working…";
     private const string WAITING = "waiting for the shell to load the extension…";
 
     private readonly HelperController _controller;
     private readonly GSettingsConfig _config;
-    private readonly Label _dot;
+    private readonly TileIcons.SeverityDot _dot;
     private readonly Label _detail;
     private readonly Box _explainer;
     private readonly Button _install;
@@ -30,16 +29,16 @@ internal sealed class HelperSection
         _controller = controller;
         _config = config;
 
-        _dot = Label.New(DOT);
-        _dot.SetValign(Align.Start);
+        _dot = new TileIcons.SeverityDot(Placeholder.Severity);
         _detail = Label.New("");
         _detail.SetXalign(0f);
         _detail.SetHexpand(true);
         _detail.SetWrap(true);
-        Apply(StatusModel.Placeholder.First(row => row.Label == nameof(Subsystem.Helper)));
+        Apply(Placeholder);
 
         var status = Box.New(Orientation.Horizontal, Layout.COLUMN_SPACING);
-        status.Append(_dot);
+        status.Append(TileIcons.SubsystemIcon(Subsystem.Helper, Align.Start));
+        status.Append(_dot.Widget);
         status.Append(_detail);
 
         _explainer = Explainer();
@@ -74,6 +73,10 @@ internal sealed class HelperSection
     }
 
     public Box Root { get; } = Box.New(Orientation.Vertical, Layout.ROW_SPACING);
+
+    // The row before the first gather lands, the same placeholder the Status section starts from.
+    private static StatusRow Placeholder =>
+        StatusModel.Placeholder.First(row => row.Label == nameof(Subsystem.Helper));
 
     /// <summary>
     /// Called when the window goes away: GTK4 emits `destroy` for toplevels only, so a nested
@@ -122,7 +125,7 @@ internal sealed class HelperSection
 
     private void Apply(StatusRow row)
     {
-        _dot.SetMarkup($"<span foreground=\"{Palette(row.Severity)}\">{DOT}</span>");
+        _dot.SetSeverity(row.Severity);
         _detail.SetText(row.Detail);
         _detail.SetTooltipText(row.Tooltip);
     }
@@ -143,13 +146,4 @@ internal sealed class HelperSection
         box.Append(link);
         return box;
     }
-
-    // The GNOME palette, the same three the Status section paints: a duplicated switch is smaller
-    // than moving the shared one out of DialogShell's private StatusSection.
-    private static string Palette(DoctorSeverity severity) => severity switch
-    {
-        DoctorSeverity.Green => "#33d17a",
-        DoctorSeverity.Amber => "#f8e45c",
-        _ => "#e01b24",
-    };
 }
